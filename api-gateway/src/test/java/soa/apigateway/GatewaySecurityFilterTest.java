@@ -149,4 +149,74 @@ class GatewaySecurityFilterTest {
 
         assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
+
+    @Test
+    void testValidStudentJwt_SetsStudentAuthorityAndHeaders() throws Exception {
+        String token = generateToken("student@academiax.com", "STUDENT", 60000);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/enrollments/dashboard");
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> {
+            HttpServletRequest httpReq = (HttpServletRequest) req;
+            assertEquals("student@academiax.com", httpReq.getHeader("X-User-Id"));
+            assertEquals("STUDENT", httpReq.getHeader("X-User-Role"));
+        });
+
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(auth);
+        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_STUDENT")));
+        assertFalse(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
+    }
+
+    @Test
+    void testValidInstructorJwt_SetsInstructorAuthorityAndHeaders() throws Exception {
+        String token = generateToken("prof@academiax.com", "INSTRUCTOR", 60000);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses/by-instructor/prof@academiax.com");
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> {
+            HttpServletRequest httpReq = (HttpServletRequest) req;
+            assertEquals("prof@academiax.com", httpReq.getHeader("X-User-Id"));
+            assertEquals("INSTRUCTOR", httpReq.getHeader("X-User-Role"));
+        });
+
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(auth);
+        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_INSTRUCTOR")));
+    }
+
+    @Test
+    void testValidAdminJwt_SetsAdminAuthorityAndHeaders() throws Exception {
+        String token = generateToken("admin", "ADMIN", 60000);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/auth/admin/pending-instructors");
+        request.addHeader("Authorization", "Bearer " + token);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> {
+            HttpServletRequest httpReq = (HttpServletRequest) req;
+            assertEquals("admin", httpReq.getHeader("X-User-Id"));
+            assertEquals("ADMIN", httpReq.getHeader("X-User-Role"));
+        });
+
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(auth);
+        assertTrue(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
+    }
+
+    @Test
+    void testAuthAdminEndpoint_MissingJwt_Returns401() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/auth/admin/pending-instructors");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain filterChain = new MockFilterChain();
+
+        filter.doFilter(request, response, filterChain);
+
+        assertEquals(HttpServletResponse.SC_UNAUTHORIZED, response.getStatus());
+        assertTrue(response.getContentAsString().contains("JWT token is required"));
+    }
 }

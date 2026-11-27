@@ -6,12 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
-    proxy: {
-      '/auth': 'http://localhost:8080',
-      '/users': 'http://localhost:8080',
-      '/courses': 'http://localhost:8080',
-      '/enrollments': 'http://localhost:8080',
-      '/payments': 'http://localhost:8080',
-    },
+    // SPA fallback: all unknown routes serve index.html so React Router handles them
+    // API calls go directly to the gateway via VITE_API_BASE_URL env var
   },
 })

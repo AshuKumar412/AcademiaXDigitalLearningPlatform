@@ -5,25 +5,38 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 const api = axios.create({ baseURL: API_BASE, timeout: 15000, headers: { 'Content-Type': 'application/json' } });
 
+let isRedirectingToLogin = false;
+
+const PUBLIC_AUTH_PATHS = ['/login', '/register/student', '/register/instructor', '/verify-otp'];
+
 api.interceptors.request.use(config => {
   const token = localStorage.getItem('token');
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
   return config;
 });
 
 api.interceptors.response.use(
-  res => res,
+  res => {
+    isRedirectingToLogin = false;
+    return res;
+  },
   error => {
     const status = error.response?.status;
     const message = error.response?.data?.message || error.response?.data?.error || error.message;
+    const path = window.location.pathname;
+    const onPublicAuthPage = PUBLIC_AUTH_PATHS.some((p) => path.startsWith(p));
+
     if (status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      if (!window.location.pathname.includes('/login')) {
+      if (!onPublicAuthPage && !isRedirectingToLogin) {
+        isRedirectingToLogin = true;
         toast.error('Session expired. Please log in again.');
-        window.location.href = '/login';
+        window.location.replace('/login');
       }
-    } else if (status === 403 && !window.location.pathname.includes('/login')) {
+    } else if (status === 403 && !onPublicAuthPage) {
       toast.error(message || 'Access denied: insufficient permissions.');
     } else if (status === 409) {
       toast.error(message || 'Conflict: duplicate resource.');

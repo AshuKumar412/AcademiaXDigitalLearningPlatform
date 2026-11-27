@@ -18,14 +18,19 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 
-export default function LoginPage() {
+export default function LoginPage({ initialMode = 'login' }) {
   const { isAuthenticated, role, login } = useAuth();
   const navigate = useNavigate();
 
   // 'login' | 'register-student' | 'register-instructor' | 'verify-otp'
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(initialMode);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setMode(initialMode);
+    setError('');
+  }, [initialMode]);
 
   // Login form (no prefilled data)
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });

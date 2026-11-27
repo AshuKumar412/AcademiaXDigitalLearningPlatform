@@ -19,7 +19,8 @@ function parseJwt(token) {
   }
 }
 
-function isTokenExpired(token) {
+export function isTokenExpired(token) {
+  if (!token) return true;
   const payload = parseJwt(token);
   if (!payload || !payload.exp) return true;
   return Date.now() >= payload.exp * 1000;

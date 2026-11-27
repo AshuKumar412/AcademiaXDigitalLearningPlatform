@@ -11,6 +11,7 @@ import AdminDashboard from '../pages/AdminDashboard';
 import AdminUsersPage from '../pages/AdminUsersPage';
 import NotificationsPage from '../pages/NotificationsPage';
 import ProfilePage from '../pages/ProfilePage';
+import AccessDeniedPage from '../pages/AccessDeniedPage';
 
 function RootRedirect() {
   const { isAuthenticated, role } = useAuth();
@@ -24,7 +25,11 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<RootRedirect />} />
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/login" element={<LoginPage initialMode="login" />} />
+      <Route path="/register/student" element={<LoginPage initialMode="register-student" />} />
+      <Route path="/register/instructor" element={<LoginPage initialMode="register-instructor" />} />
+      <Route path="/verify-otp" element={<LoginPage initialMode="verify-otp" />} />
+      <Route path="/access-denied" element={<AccessDeniedPage />} />
 
       <Route
         path="/dashboard"
