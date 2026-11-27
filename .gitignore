@@ -66,6 +66,13 @@ Thumbs.db
 desktop.ini
 
 # ===========================
+# Frontend (Node / Vite)
+# ===========================
+node_modules/
+frontend/dist/
+frontend/.env
+
+# ===========================
 # Metadata
 # ===========================
 .metadata/

@@ -1,0 +1,165 @@
+# Render Blueprint for AcademiaX Microservices
+# Note: On Render Free Tier (512MB RAM per instance, spin-down after 15m inactivity),
+# running 7 separate Spring Boot JVMs simultaneously may exceed free-tier resource quotas
+# or experience cold-start timeouts during Eureka discovery. Starter/Standard plans are recommended
+# for production, or Docker Compose on a single VM.
+
+databases:
+  - name: academiax-db
+    databaseName: academiax_db
+    user: academiax_user
+    plan: free
+
+services:
+  - type: web
+    name: academiax-eureka
+    runtime: docker
+    rootDir: eureka-server
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8761"
+
+  - type: web
+    name: academiax-auth
+    runtime: docker
+    rootDir: auth-service
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8081"
+      - key: DB_URL
+        sync: false # Format: jdbc:postgresql://<host>:5432/academiax_db
+      - key: DB_USERNAME
+        fromDatabase:
+          name: academiax-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: academiax-db
+          property: password
+      - key: EUREKA_SERVER_URL
+        sync: false # Format: https://academiax-eureka.onrender.com/eureka/ or private URL
+      - key: JWT_SECRET
+        generateValue: true
+
+  - type: web
+    name: academiax-user
+    runtime: docker
+    rootDir: user-service
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8082"
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase:
+          name: academiax-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: academiax-db
+          property: password
+      - key: EUREKA_SERVER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false # Must match academiax-auth JWT_SECRET
+
+  - type: web
+    name: academiax-course
+    runtime: docker
+    rootDir: course-service
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8083"
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase:
+          name: academiax-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: academiax-db
+          property: password
+      - key: EUREKA_SERVER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+
+  - type: web
+    name: academiax-enrollment
+    runtime: docker
+    rootDir: enrollment-service
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8084"
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase:
+          name: academiax-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: academiax-db
+          property: password
+      - key: EUREKA_SERVER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+
+  - type: web
+    name: academiax-payment
+    runtime: docker
+    rootDir: payment-service
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8085"
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase:
+          name: academiax-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: academiax-db
+          property: password
+      - key: EUREKA_SERVER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+
+  - type: web
+    name: academiax-gateway
+    runtime: docker
+    rootDir: api-gateway
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SERVER_PORT
+        value: "8080"
+      - key: EUREKA_SERVER_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        value: "https://*.vercel.app,http://localhost:5173"

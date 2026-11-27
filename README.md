@@ -166,6 +166,40 @@ cd api-gateway        && ./mvnw spring-boot:run
 
 ---
 
+### Option 3: Frontend Setup (React + Vite + Tailwind CSS)
+
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Frontend runs at `http://localhost:5173` and connects exclusively to the API Gateway (`VITE_API_BASE_URL=http://localhost:8080`).
+
+---
+
+## Documentation & Deployment
+
+- **API Mapping**: See [PROJECT_API_MAPPING.md](./PROJECT_API_MAPPING.md) for all verified endpoints, DTOs, roles, and entities.
+- **Deployment Guide**: See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) and [render.yaml](./render.yaml) for Render (Backend + PostgreSQL) and Vercel (Frontend) deployment steps.
+- **GitHub Repository**: https://github.com/AshuKumar412/AcademiaXDigitalLearningPlatform.git
+- **Frontend Deployment (Vercel)**: Pending user Vercel login/linking
+- **Backend Deployment (Render)**: Pending user Render login/blueprint sync
+
+### Environment Variables
+
+| Variable | Service | Description |
+|---|---|---|
+| `VITE_API_BASE_URL` | Frontend | API Gateway URL (`http://localhost:8080` locally) |
+| `DB_URL` | Backend Services | PostgreSQL JDBC connection URL |
+| `DB_USERNAME` / `DB_PASSWORD` | Backend Services | PostgreSQL credentials |
+| `EUREKA_SERVER_URL` | Backend Services | Eureka registry URL |
+| `JWT_SECRET` | Gateway & Services | 32+ char HMAC-SHA secret |
+| `CORS_ALLOWED_ORIGINS` | API Gateway | Comma-separated allowed origins (e.g. Vercel domain) |
+
+---
+
 ## Automated Verification & Test Suite
 
 The project includes 74 comprehensive unit and integration tests across all microservices covering Saga rollbacks, atomic concurrency, idempotency, user identity key uniqueness, and RBAC authorization:
