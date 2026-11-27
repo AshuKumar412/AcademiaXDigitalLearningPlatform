@@ -12,6 +12,7 @@ public class PaymentResponse {
     private String idempotencyKey;
     private String transactionId;
     private String paymentMethod;
+    private String receiptNumber;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -85,5 +86,13 @@ public class PaymentResponse {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getReceiptNumber() {
+        return receiptNumber;
+    }
+
+    public void setReceiptNumber(String receiptNumber) {
+        this.receiptNumber = receiptNumber;
     }
 }

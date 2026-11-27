@@ -23,12 +23,12 @@ api.interceptors.response.use(
         toast.error('Session expired. Please log in again.');
         window.location.href = '/login';
       }
-    } else if (status === 403) {
-      toast.error('Access denied: insufficient permissions.');
+    } else if (status === 403 && !window.location.pathname.includes('/login')) {
+      toast.error(message || 'Access denied: insufficient permissions.');
     } else if (status === 409) {
       toast.error(message || 'Conflict: duplicate resource.');
     } else if (status >= 500) {
-      toast.error('Server error. Please try again later.');
+      toast.error(message || 'Server error. Please try again later.');
     }
     return Promise.reject(error);
   }
@@ -36,10 +36,17 @@ api.interceptors.response.use(
 
 export default api;
 
-// --- Auth ---
+// --- Auth & Email OTP ---
 export const authAPI = {
   login: (data) => api.post('/auth/login', data),
   register: (data) => api.post('/auth/register', data),
+  registerStudent: (data) => api.post('/auth/register/student', data),
+  registerInstructor: (data) => api.post('/auth/register/instructor', data),
+  verifyOtp: (data) => api.post('/auth/verify-otp', data),
+  resendOtp: (data) => api.post('/auth/resend-otp', data),
+  getPendingInstructors: () => api.get('/auth/admin/pending-instructors'),
+  approveInstructor: (id) => api.post(`/auth/admin/instructors/${id}/approve`),
+  rejectInstructor: (id) => api.post(`/auth/admin/instructors/${id}/reject`),
 };
 
 // --- Users ---
@@ -55,6 +62,8 @@ export const userAPI = {
 // --- Courses ---
 export const courseAPI = {
   getAll: () => api.get('/courses'),
+  search: (params) => api.get('/courses/search', { params }),
+  getCategories: () => api.get('/courses/categories'),
   getById: (id) => api.get(`/courses/${id}`),
   getByInstructor: (instructorId) => api.get(`/courses/by-instructor/${instructorId}`),
   create: (data) => api.post('/courses', data),
@@ -62,9 +71,10 @@ export const courseAPI = {
   delete: (id) => api.delete(`/courses/${id}`),
 };
 
-// --- Enrollments ---
+// --- Enrollments & Dashboard ---
 export const enrollmentAPI = {
   getAll: () => api.get('/enrollments'),
+  getDashboard: () => api.get('/enrollments/dashboard'),
   getById: (id) => api.get(`/enrollments/${id}`),
   getByStudent: (studentId) => api.get(`/enrollments/by-student/${studentId}`),
   create: (data) => api.post('/enrollments', data),
@@ -74,7 +84,15 @@ export const enrollmentAPI = {
   delete: (id) => api.delete(`/enrollments/${id}`),
 };
 
-// --- Payments ---
+// --- Notifications ---
+export const notificationAPI = {
+  getAll: () => api.get('/notifications'),
+  getUnreadCount: () => api.get('/notifications/unread-count'),
+  markAsRead: (id) => api.post(`/notifications/${id}/read`),
+  markAllAsRead: () => api.post('/notifications/read-all'),
+};
+
+// --- Payments & PDF Receipt ---
 export const paymentAPI = {
   getAll: () => api.get('/payments'),
   getById: (id) => api.get(`/payments/${id}`),
@@ -83,4 +101,5 @@ export const paymentAPI = {
   update: (id, data) => api.put(`/payments/${id}`, data),
   reconcile: (enrollmentId) => api.post(`/payments/reconcile/${enrollmentId}`),
   delete: (id) => api.delete(`/payments/${id}`),
+  downloadReceipt: (id) => api.get(`/payments/${id}/receipt`, { responseType: 'blob' }),
 };

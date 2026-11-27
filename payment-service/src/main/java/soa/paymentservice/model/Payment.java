@@ -37,6 +37,9 @@ public class Payment {
     @Column(name = "payment_method")
     private String paymentMethod = "CARD";
 
+    @Column(name = "receipt_number", unique = true)
+    private String receiptNumber;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -126,5 +129,13 @@ public class Payment {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getReceiptNumber() {
+        return receiptNumber;
+    }
+
+    public void setReceiptNumber(String receiptNumber) {
+        this.receiptNumber = receiptNumber;
     }
 }

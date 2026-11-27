@@ -10,6 +10,7 @@ public class CourseRequest {
     private int capacity;
     private String status = "OPEN";
     private LocalDateTime enrollmentDeadline;
+    private String category;
 
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
@@ -28,4 +29,7 @@ public class CourseRequest {
 
     public LocalDateTime getEnrollmentDeadline() { return enrollmentDeadline; }
     public void setEnrollmentDeadline(LocalDateTime enrollmentDeadline) { this.enrollmentDeadline = enrollmentDeadline; }
+
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
 }

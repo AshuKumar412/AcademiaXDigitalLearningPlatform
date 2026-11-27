@@ -1,5 +1,6 @@
 package soa.authservice.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,4 +20,6 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Long> {
     boolean existsByUsernameIgnoreCase(String username);
 
     boolean existsByEmailIgnoreCase(String email);
+
+    List<AuthUser> findByRoleAndAccountStatusOrderByIdDesc(String role, String accountStatus);
 }

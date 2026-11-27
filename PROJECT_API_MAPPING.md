@@ -25,7 +25,14 @@
 | Endpoint | Method | Auth | Role | Request Body | Response Body |
 |----------|--------|------|------|-------------|---------------|
 | `/auth/register` | POST | ❌ Public | — | `{ username, email, password, role? }` | `{ success, message, userId, username, role }` |
+| `/auth/register/student` | POST | ❌ Public | — | `{ fullName, email, password, confirmPassword, studentId?, department? }` | `OtpInitiationResponse` |
+| `/auth/register/instructor` | POST | ❌ Public | — | `{ fullName, email, password, confirmPassword, instructorId?, department? }` | `OtpInitiationResponse` |
+| `/auth/verify-otp` | POST | ❌ Public | — | `{ email, otp }` | `RegisterResponse` |
+| `/auth/resend-otp` | POST | ❌ Public | — | `{ email }` | `OtpInitiationResponse` |
 | `/auth/login` | POST | ❌ Public | — | `{ username, password }` | `{ token, username, role }` |
+| `/auth/admin/pending-instructors` | GET | ✅ JWT | ADMIN | — | `PendingInstructorResponse[]` |
+| `/auth/admin/instructors/{id}/approve` | POST | ✅ JWT | ADMIN | — | `PendingInstructorResponse` |
+| `/auth/admin/instructors/{id}/reject` | POST | ✅ JWT | ADMIN | — | `PendingInstructorResponse` |
 
 **Entity: `AuthUser`** → `auth_users` table
 - `id` (Long, PK auto), `username`, `email`, `password` (bcrypt), `role`
@@ -61,6 +68,8 @@
 |----------|--------|------|------|-------------|---------------|
 | `/courses` | POST | ✅ JWT | ADMIN | `{ title, instructor?, instructorId, capacity, status?, enrollmentDeadline? }` | `CourseResponse` |
 | `/courses` | GET | ✅ JWT | Any | — | `CourseResponse[]` |
+| `/courses/search` | GET | ✅ JWT | Any | Query: `q, instructor, category, availableOnly, sortBy, sortDir, page, size` | `CourseSearchResponse` |
+| `/courses/categories` | GET | ✅ JWT | Any | — | `String[]` |
 | `/courses/{id}` | GET | ✅ JWT | Any | — | `CourseResponse` |
 | `/courses/by-instructor/{instructorId}` | GET | ✅ JWT | Any | — | `CourseResponse[]` |
 | `/courses/{id}/reserve-seat` | POST | ✅ JWT | Internal | — | `boolean` |
@@ -86,6 +95,11 @@
 |----------|--------|------|------|-------------|---------------|
 | `/enrollments` | POST | ✅ JWT | STUDENT/ADMIN | `{ studentId?, courseId, status?, idempotencyKey?, testScenario?, autoPay? }` | `EnrollmentResponse` |
 | `/enrollments` | GET | ✅ JWT | Any | — | `EnrollmentResponse[]` (students see own only) |
+| `/enrollments/dashboard` | GET | ✅ JWT | STUDENT/ADMIN | — | `StudentDashboardResponse` |
+| `/notifications` | GET | ✅ JWT | Any | — | `Notification[]` |
+| `/notifications/unread-count` | GET | ✅ JWT | Any | — | `{ unreadCount }` |
+| `/notifications/{id}/read` | POST | ✅ JWT | Any | — | `Notification` |
+| `/notifications/read-all` | POST | ✅ JWT | Any | — | `{ updated }` |
 | `/enrollments/{id}` | GET | ✅ JWT | Any | — | `EnrollmentResponse` (ownership enforced) |
 | `/enrollments/by-student/{studentId}` | GET | ✅ JWT | Any | — | `EnrollmentResponse[]` (ownership enforced) |
 | `/enrollments/{id}/reconcile` | POST | ✅ JWT | ADMIN | — | `EnrollmentResponse` |
@@ -118,6 +132,7 @@
 | `/payments` | POST | ✅ JWT | STUDENT/ADMIN | `{ enrollmentId, amount, paymentStatus?, idempotencyKey?, paymentMethod?, testScenario? }` | `PaymentResponse` |
 | `/payments` | GET | ✅ JWT | ADMIN | — | `PaymentResponse[]` |
 | `/payments/{id}` | GET | ✅ JWT | Any | — | `PaymentResponse` (ownership enforced) |
+| `/payments/{id}/receipt` | GET | ✅ JWT | Any | — | `application/pdf` (SUCCESS/PAID only) |
 | `/payments/by-enrollment/{enrollmentId}` | GET | ✅ JWT | Any | — | `PaymentResponse` (ownership enforced) |
 | `/payments/by-idempotency/{idempotencyKey}` | GET | ✅ JWT | Any | — | `PaymentResponse` |
 | `/payments/reconcile/{enrollmentId}` | POST | ✅ JWT | ADMIN | — | `PaymentResponse` |

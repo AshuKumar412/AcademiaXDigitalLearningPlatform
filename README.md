@@ -1,6 +1,8 @@
 # AcademiaX – Higher Education Course Enrollment & Tuition Processing System
 
-A production-grade, microservices-based digital learning and tuition platform built with **Java 25**, **Spring Boot 4.1.1**, **Spring Cloud 2025.1.3**, **PostgreSQL 18**, and **JWT Authentication**.
+> **Your Future. Your Courses. Your Success.**
+
+A production-grade, microservices-based digital learning and tuition platform built with **Java 25**, **Spring Boot 4.1.1**, **Spring Cloud 2025.1.3**, **PostgreSQL 18**, **React + Vite + Tailwind CSS**, and **JWT + Gmail SMTP OTP Authentication**.
 
 Featuring **Saga Transaction Orchestration**, **Atomic Concurrency Control**, **Payment Idempotency & Reconciliation**, and **Multi-Layer Role-Based Access Control (RBAC)**.
 
@@ -197,25 +199,28 @@ Frontend runs at `http://localhost:5173` and connects exclusively to the API Gat
 | `EUREKA_SERVER_URL` | Backend Services | Eureka registry URL |
 | `JWT_SECRET` | Gateway & Services | 32+ char HMAC-SHA secret |
 | `CORS_ALLOWED_ORIGINS` | API Gateway | Comma-separated allowed origins (e.g. Vercel domain) |
+| `MAIL_HOST` / `MAIL_PORT` | Auth Service | `smtp.gmail.com` / `587` |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | Auth Service | Sender Gmail address and private App Password |
+
+- **Feature Report**: [FEATURE_IMPLEMENTATION_REPORT.md](./FEATURE_IMPLEMENTATION_REPORT.md)
+- **Testing Report**: [TESTING_REPORT.md](./TESTING_REPORT.md)
+- **Architecture**: [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
 ## Automated Verification & Test Suite
 
-The project includes 74 comprehensive unit and integration tests across all microservices covering Saga rollbacks, atomic concurrency, idempotency, user identity key uniqueness, and RBAC authorization:
+The project includes **126** comprehensive unit and integration tests across all microservices:
 
-```bash
-# Run test suite in all microservices
-cd auth-service       && ./mvnw test   # 16 tests passed
-cd api-gateway        && ./mvnw test   # 7 tests passed
-cd user-service       && ./mvnw test   # 16 tests passed
-cd course-service     && ./mvnw test   # 11 tests passed
-cd enrollment-service && ./mvnw test   # 13 tests passed
-cd payment-service    && ./mvnw test   # 10 tests passed
-cd eureka-server      && ./mvnw test   # 1 test passed
-```
+- `eureka-server`: 1 passed
+- `api-gateway`: 7 passed
+- `auth-service`: 26 passed
+- `user-service`: 16 passed
+- `course-service`: 32 passed
+- `enrollment-service`: 23 passed
+- `payment-service`: 21 passed
 
-**Total Tests**: 74 run, 74 passed, 0 failures, 0 errors.
+**Total Tests**: 126 run, 126 passed, 0 failures, 0 errors.
 
 ---
 

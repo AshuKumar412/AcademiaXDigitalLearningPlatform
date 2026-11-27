@@ -10,10 +10,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
+import soa.courseservice.dto.CourseSearchResponse;
 import soa.courseservice.service.CourseService;
 
 @RestController
@@ -36,6 +38,26 @@ public class CourseController {
     @GetMapping
     public List<CourseResponse> getAllCourses() {
         return courseService.getAllCourses();
+    }
+
+    // SMART SEARCH & FILTER
+    @GetMapping("/search")
+    public CourseSearchResponse searchCourses(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String instructor,
+            @RequestParam(required = false) String category,
+            @RequestParam(defaultValue = "false") boolean availableOnly,
+            @RequestParam(defaultValue = "title") String sortBy,
+            @RequestParam(defaultValue = "asc") String sortDir,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "12") int size) {
+        return courseService.searchCourses(q, instructor, category, availableOnly, sortBy, sortDir, page, size);
+    }
+
+    // DISTINCT CATEGORIES
+    @GetMapping("/categories")
+    public List<String> getCategories() {
+        return courseService.getCategories();
     }
 
     // READ BY ID

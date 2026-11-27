@@ -2,6 +2,9 @@ package soa.paymentservice.controller;
 
 import java.util.List;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +44,17 @@ public class PaymentController {
     @GetMapping("/{id}")
     public PaymentResponse getPaymentById(@PathVariable Long id) {
         return paymentService.getPaymentById(id);
+    }
+
+    // DOWNLOAD PDF FEE RECEIPT (Only for SUCCESS/PAID payments)
+    @GetMapping("/{id}/receipt")
+    public ResponseEntity<byte[]> downloadReceipt(@PathVariable Long id) {
+        PaymentService.ReceiptDownload receipt = paymentService.generateReceiptPdf(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"AcademiaX-Receipt-" + receipt.receiptNumber() + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(receipt.content());
     }
 
     // READ BY ENROLLMENT ID

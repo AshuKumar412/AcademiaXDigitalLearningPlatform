@@ -13,6 +13,7 @@ public class CourseResponse {
     private int availableSeats;
     private String status;
     private LocalDateTime enrollmentDeadline;
+    private String category;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -40,4 +41,7 @@ public class CourseResponse {
 
     public LocalDateTime getEnrollmentDeadline() { return enrollmentDeadline; }
     public void setEnrollmentDeadline(LocalDateTime enrollmentDeadline) { this.enrollmentDeadline = enrollmentDeadline; }
+
+    public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
 }

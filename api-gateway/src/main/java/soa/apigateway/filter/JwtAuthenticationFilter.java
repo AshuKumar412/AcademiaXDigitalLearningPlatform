@@ -147,6 +147,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String normalizedPath = path.toLowerCase();
+        if (normalizedPath.startsWith("/auth/admin")) {
+            return false;
+        }
         return normalizedPath.equals("/auth") || normalizedPath.startsWith("/auth/")
                 || normalizedPath.equals("/actuator/health") || normalizedPath.startsWith("/actuator/health/")
                 || normalizedPath.equals("/gateway") || normalizedPath.startsWith("/gateway/");

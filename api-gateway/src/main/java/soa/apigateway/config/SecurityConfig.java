@@ -41,6 +41,7 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/auth/admin/**").hasRole("ADMIN")
                         .requestMatchers("/auth/**", "/actuator/**", "/gateway/**", "/gateway").permitAll()
                         .anyRequest().authenticated()
                 )

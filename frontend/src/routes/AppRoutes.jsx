@@ -9,6 +9,7 @@ import PaymentsPage from '../pages/PaymentsPage';
 import InstructorDashboard from '../pages/InstructorDashboard';
 import AdminDashboard from '../pages/AdminDashboard';
 import AdminUsersPage from '../pages/AdminUsersPage';
+import NotificationsPage from '../pages/NotificationsPage';
 import ProfilePage from '../pages/ProfilePage';
 
 function RootRedirect() {
@@ -54,6 +55,14 @@ export default function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['STUDENT', 'ADMIN']}>
             <PaymentsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <ProtectedRoute allowedRoles={['STUDENT', 'INSTRUCTOR', 'ADMIN']}>
+            <NotificationsPage />
           </ProtectedRoute>
         }
       />

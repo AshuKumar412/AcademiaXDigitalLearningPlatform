@@ -31,6 +31,8 @@ public class Course {
     @Column(name = "enrollment_deadline")
     private LocalDateTime enrollmentDeadline;
 
+    private String category;
+
     public Long getId() { 
         return id; 
     }
@@ -85,5 +87,12 @@ public class Course {
     }
     public void setEnrollmentDeadline(LocalDateTime enrollmentDeadline) {
         this.enrollmentDeadline = enrollmentDeadline;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+    public void setCategory(String category) {
+        this.category = category;
     }
 }

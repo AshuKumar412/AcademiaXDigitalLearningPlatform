@@ -30,6 +30,15 @@ public class GlobalExceptionHandler {
         return error;
     }
 
+    @ExceptionHandler(InvalidReceiptRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleInvalidReceipt(InvalidReceiptRequestException ex) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "INVALID_RECEIPT_REQUEST");
+        error.put("message", ex.getMessage());
+        return error;
+    }
+
     // 404 — referenced enrollment does not exist
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)

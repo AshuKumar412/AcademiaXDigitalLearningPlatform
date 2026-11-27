@@ -1,12 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import Layout from '../components/Layout';
 import { StatusBadge, SkeletonTable, EmptyState, ErrorState } from '../components/UI';
-import { userAPI } from '../services/api';
+import { userAPI, authAPI } from '../services/api';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, X, Search } from 'lucide-react';
+import { Plus, Trash2, X, Search, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
+  const [pendingInstructors, setPendingInstructors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -26,8 +27,12 @@ export default function AdminUsersPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await userAPI.getAll();
-      setUsers(Array.isArray(res.data) ? res.data : []);
+      const [uRes, pRes] = await Promise.all([
+        userAPI.getAll(),
+        authAPI.getPendingInstructors().catch(() => ({ data: [] })),
+      ]);
+      setUsers(Array.isArray(uRes.data) ? uRes.data : []);
+      setPendingInstructors(Array.isArray(pRes.data) ? pRes.data : []);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load user profiles.');
     } finally {
@@ -38,6 +43,26 @@ export default function AdminUsersPage() {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const handleApproveInstructor = async (id) => {
+    try {
+      await authAPI.approveInstructor(id);
+      toast.success('Instructor account approved and activated.');
+      loadUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Approval failed.');
+    }
+  };
+
+  const handleRejectInstructor = async (id) => {
+    try {
+      await authAPI.rejectInstructor(id);
+      toast.success('Instructor request rejected.');
+      loadUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Rejection failed.');
+    }
+  };
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
@@ -92,9 +117,60 @@ export default function AdminUsersPage() {
 
   return (
     <Layout
-      title="Users & Profiles"
-      subtitle="Manage student, instructor, and academic profiles"
+      title="Users & Instructor Approvals"
+      subtitle="Approve email-verified instructors and manage student/faculty profiles"
     >
+      {/* Pending Instructor Approvals */}
+      {pendingInstructors.length > 0 && (
+        <div className="mb-8 bg-white rounded-2xl border border-amber-200 shadow-xs overflow-hidden">
+          <div className="px-6 py-4 bg-amber-50/70 border-b border-amber-100 flex items-center gap-2">
+            <ShieldAlert className="w-5 h-5 text-amber-600" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Pending Instructor Approvals ({pendingInstructors.length})
+              </h2>
+              <p className="text-xs text-slate-600">
+                These instructors verified their email OTP and await administrator approval.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {pendingInstructors.map((inst) => (
+              <div
+                key={inst.id}
+                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div>
+                  <p className="font-bold text-slate-900">
+                    {inst.fullName || inst.username}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {inst.email} • {inst.department || 'No department'}
+                    {inst.instructorId ? ` • ID: ${inst.instructorId}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleApproveInstructor(inst.id)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => handleRejectInstructor(inst.id)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 mb-6 flex flex-col sm:flex-row gap-3 justify-between shadow-xs">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -247,7 +323,6 @@ export default function AdminUsersPage() {
                     value={form.department}
                     onChange={(e) => setForm({ ...form, department: e.target.value })}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                    placeholder="e.g. CSE"
                   />
                 </div>
               </div>

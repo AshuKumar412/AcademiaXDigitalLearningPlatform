@@ -39,6 +39,33 @@ public class GlobalExceptionHandler {
         return error;
     }
 
+    @ExceptionHandler(AccountStatusException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Map<String, String> handleAccountStatus(AccountStatusException exception) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "ACCOUNT_NOT_ACTIVE");
+        error.put("message", exception.getMessage());
+        return error;
+    }
+
+    @ExceptionHandler(OtpRateLimitException.class)
+    @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+    public Map<String, String> handleRateLimit(OtpRateLimitException exception) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "RATE_LIMITED");
+        error.put("message", exception.getMessage());
+        return error;
+    }
+
+    @ExceptionHandler(EmailDeliveryException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> handleEmailFailure(EmailDeliveryException exception) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "EMAIL_DELIVERY_FAILED");
+        error.put("message", exception.getMessage());
+        return error;
+    }
+
     @ExceptionHandler(org.springframework.security.authentication.BadCredentialsException.class)
     @ResponseStatus(HttpStatus.UNAUTHORIZED)
     public Map<String, String> handleBadCredentials(org.springframework.security.authentication.BadCredentialsException exception) {

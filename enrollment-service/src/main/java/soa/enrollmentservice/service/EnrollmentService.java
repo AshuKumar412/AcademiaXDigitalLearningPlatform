@@ -2,12 +2,15 @@ package soa.enrollmentservice.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
@@ -24,6 +27,7 @@ import soa.enrollmentservice.dto.EnrollmentRequest;
 import soa.enrollmentservice.dto.EnrollmentResponse;
 import soa.enrollmentservice.dto.PaymentClientRequest;
 import soa.enrollmentservice.dto.PaymentClientResponse;
+import soa.enrollmentservice.dto.StudentDashboardResponse;
 import soa.enrollmentservice.exception.EnrollmentNotFoundException;
 import soa.enrollmentservice.model.Enrollment;
 import soa.enrollmentservice.repository.EnrollmentRepository;
@@ -37,6 +41,7 @@ public class EnrollmentService {
     private final CourseClient courseClient;
     private final PaymentClient paymentClient;
     private final UserClient userClient;
+    private final NotificationService notificationService;
 
     @Value("${tuition.default-amount:500.00}")
     private BigDecimal defaultTuitionAmount;
@@ -45,10 +50,20 @@ public class EnrollmentService {
                              CourseClient courseClient,
                              PaymentClient paymentClient,
                              UserClient userClient) {
+        this(enrollmentRepository, courseClient, paymentClient, userClient, null);
+    }
+
+    @Autowired
+    public EnrollmentService(EnrollmentRepository enrollmentRepository,
+                             CourseClient courseClient,
+                             PaymentClient paymentClient,
+                             UserClient userClient,
+                             NotificationService notificationService) {
         this.enrollmentRepository = enrollmentRepository;
         this.courseClient = courseClient;
         this.paymentClient = paymentClient;
         this.userClient = userClient;
+        this.notificationService = notificationService;
     }
 
     // ==========================================
@@ -155,6 +170,13 @@ public class EnrollmentService {
 
         // If autoPay is not requested, return the PENDING_PAYMENT enrollment with seat reserved
         if (!Boolean.TRUE.equals(request.getAutoPay())) {
+            notifySafe(
+                    savedEnrollment.getStudentId(),
+                    "Enrollment Created — Payment Pending",
+                    "Your enrollment #" + savedEnrollment.getId() + " for '" + course.getTitle() + "' is awaiting tuition payment.",
+                    "ENROLLMENT",
+                    "ENR-CREATED-" + savedEnrollment.getId()
+            );
             return convertToResponse(savedEnrollment);
         }
 
@@ -209,10 +231,24 @@ public class EnrollmentService {
         if ("SUCCESS".equalsIgnoreCase(paymentStatus) || "PAID".equalsIgnoreCase(paymentStatus)) {
             enrollment.setStatus("ENROLLED");
             enrollment.setFailureReason(null);
+            notifySafe(
+                    enrollment.getStudentId(),
+                    "Payment Successful — Enrolled",
+                    "Tuition payment confirmed for enrollment #" + enrollment.getId() + ". Your seat is confirmed.",
+                    "PAYMENT_SUCCESS",
+                    "ENR-PAID-" + enrollment.getId()
+            );
         } else if ("FAILED".equalsIgnoreCase(paymentStatus)) {
             compensateSeatReservation(enrollment, "Payment was rejected by provider");
             enrollment.setStatus("PAYMENT_FAILED");
             enrollment.setFailureReason("Payment was rejected by provider");
+            notifySafe(
+                    enrollment.getStudentId(),
+                    "Payment Failed",
+                    "Tuition payment failed for enrollment #" + enrollment.getId() + ". Please retry payment.",
+                    "PAYMENT_FAILED",
+                    "ENR-FAILED-" + enrollment.getId() + "-" + System.currentTimeMillis()
+            );
         } else {
             enrollment.setFailureReason("Payment outcome: " + paymentStatus);
         }
@@ -253,7 +289,15 @@ public class EnrollmentService {
         compensateSeatReservation(enrollment, reason);
         enrollment.setStatus("CANCELLED");
         enrollment.setFailureReason(reason);
-        return convertToResponse(enrollmentRepository.save(enrollment));
+        Enrollment saved = enrollmentRepository.save(enrollment);
+        notifySafe(
+                saved.getStudentId(),
+                "Enrollment Cancelled",
+                "Enrollment #" + saved.getId() + " has been cancelled.",
+                "STATUS_UPDATE",
+                "ENR-CANCEL-" + saved.getId()
+        );
+        return convertToResponse(saved);
     }
 
     // ==========================================
@@ -300,6 +344,95 @@ public class EnrollmentService {
             } catch (Exception e) {
                 log.error("Recovery failed for enrollment {}: {}", enrollment.getId(), e.getMessage());
             }
+        }
+    }
+
+    // STUDENT DASHBOARD AGGREGATION
+    public StudentDashboardResponse getStudentDashboard() {
+        String currentUser = getCurrentUser();
+        if (currentUser == null || currentUser.isBlank()) {
+            throw new AccessDeniedException("Authentication required to view student dashboard");
+        }
+
+        List<Enrollment> enrollments = enrollmentRepository.findByStudentId(currentUser);
+
+        int totalEnrolled = 0;
+        int activeCount = 0;
+        int completedCount = 0;
+        int pendingPaymentCount = 0;
+
+        List<StudentDashboardResponse.DashboardCourseItem> courseItems = new ArrayList<>();
+        List<StudentDashboardResponse.DashboardActivityItem> activityItems = new ArrayList<>();
+
+        for (Enrollment enr : enrollments) {
+            String status = enr.getStatus() != null ? enr.getStatus().toUpperCase() : "UNKNOWN";
+            if (!"CANCELLED".equals(status)) {
+                totalEnrolled++;
+            }
+            if ("ENROLLED".equals(status)) {
+                activeCount++;
+            } else if ("COMPLETED".equals(status)) {
+                completedCount++;
+            } else if ("PENDING_PAYMENT".equals(status)) {
+                pendingPaymentCount++;
+            }
+
+            String courseTitle = "Course #" + enr.getCourseId();
+            String instructor = null;
+            try {
+                CourseClientResponse course = courseClient.getCourseById(enr.getCourseId());
+                if (course != null && course.getTitle() != null) {
+                    courseTitle = course.getTitle();
+                    instructor = course.getInstructor();
+                }
+            } catch (Exception e) {
+                log.warn("Course Service unavailable while building dashboard for course {}: {}",
+                        enr.getCourseId(), e.getMessage());
+            }
+
+            StudentDashboardResponse.DashboardCourseItem item = new StudentDashboardResponse.DashboardCourseItem();
+            item.setEnrollmentId(enr.getId());
+            item.setCourseId(enr.getCourseId());
+            item.setCourseTitle(courseTitle);
+            item.setInstructor(instructor);
+            item.setStatus(status);
+            item.setSeatReserved(enr.isSeatReserved());
+            item.setEnrollmentDate(enr.getCreatedAt());
+            courseItems.add(item);
+
+            StudentDashboardResponse.DashboardActivityItem act = new StudentDashboardResponse.DashboardActivityItem();
+            act.setEnrollmentId(enr.getId());
+            act.setCourseId(enr.getCourseId());
+            act.setCourseTitle(courseTitle);
+            act.setStatus(status);
+            act.setMessage(enr.getFailureReason() != null ? enr.getFailureReason() : "Status: " + status);
+            act.setTimestamp(enr.getUpdatedAt() != null ? enr.getUpdatedAt() : enr.getCreatedAt());
+            activityItems.add(act);
+        }
+
+        activityItems.sort(Comparator.comparing(
+                StudentDashboardResponse.DashboardActivityItem::getTimestamp,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        StudentDashboardResponse dashboard = new StudentDashboardResponse();
+        dashboard.setStudentId(currentUser);
+        dashboard.setTotalEnrolledCourses(totalEnrolled);
+        dashboard.setActiveEnrollments(activeCount);
+        dashboard.setCompletedCourses(completedCount);
+        dashboard.setPendingPayments(pendingPaymentCount);
+        dashboard.setCourses(courseItems);
+        dashboard.setRecentActivity(activityItems);
+        return dashboard;
+    }
+
+    private void notifySafe(String userId, String title, String message, String type, String referenceKey) {
+        if (notificationService == null) {
+            return;
+        }
+        try {
+            notificationService.createNotification(userId, title, message, type, referenceKey);
+        } catch (Exception e) {
+            log.warn("Could not persist notification for user {}: {}", userId, e.getMessage());
         }
     }
 

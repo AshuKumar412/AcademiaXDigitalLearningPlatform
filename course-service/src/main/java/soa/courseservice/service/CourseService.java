@@ -2,7 +2,12 @@ package soa.courseservice.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -14,6 +19,7 @@ import feign.FeignException;
 import soa.courseservice.client.UserClient;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
+import soa.courseservice.dto.CourseSearchResponse;
 import soa.courseservice.dto.UserResponse;
 import soa.courseservice.exception.CourseNotFoundException;
 import soa.courseservice.exception.InstructorValidationException;
@@ -62,6 +68,7 @@ public class CourseService {
         course.setCapacity(request.getCapacity());
         course.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "OPEN");
         course.setEnrollmentDeadline(request.getEnrollmentDeadline());
+        course.setCategory(request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory().trim() : null);
         course.setEnrolledCount(0);
 
         Course savedCourse = courseRepository.save(course);
@@ -117,6 +124,55 @@ public class CourseService {
         return courseRepository.findAll().stream()
                 .map(this::convertToResponse)
                 .toList();
+    }
+
+    // SMART SEARCH, FILTER, SORT & PAGINATION
+    public CourseSearchResponse searchCourses(
+            String q,
+            String instructor,
+            String category,
+            boolean availableOnly,
+            String sortBy,
+            String sortDir,
+            int page,
+            int size) {
+
+        if (page < 0) {
+            throw new IllegalArgumentException("page must be >= 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("size must be between 1 and 100");
+        }
+
+        Set<String> allowedSortFields = Set.of("id", "title", "instructor", "capacity", "enrolledCount", "category");
+        String resolvedSort = (sortBy != null && allowedSortFields.contains(sortBy)) ? sortBy : "title";
+        Sort.Direction direction = "desc".equalsIgnoreCase(sortDir) ? Sort.Direction.DESC : Sort.Direction.ASC;
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, resolvedSort));
+
+        String normalizedQ = (q != null && !q.isBlank()) ? q.trim() : null;
+        String normalizedInstructor = (instructor != null && !instructor.isBlank() && !"ALL".equalsIgnoreCase(instructor))
+                ? instructor.trim() : null;
+        String normalizedCategory = (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category))
+                ? category.trim() : null;
+
+        Page<Course> result = courseRepository.searchCourses(
+                normalizedQ, normalizedInstructor, normalizedCategory, availableOnly, pageable);
+
+        List<CourseResponse> content = result.getContent().stream()
+                .map(this::convertToResponse)
+                .toList();
+
+        return new CourseSearchResponse(
+                content,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages());
+    }
+
+    public List<String> getCategories() {
+        return courseRepository.findDistinctCategories();
     }
 
     // READ BY ID
@@ -217,6 +273,9 @@ public class CourseService {
         if (request.getEnrollmentDeadline() != null) {
             course.setEnrollmentDeadline(request.getEnrollmentDeadline());
         }
+        if (request.getCategory() != null) {
+            course.setCategory(request.getCategory().isBlank() ? null : request.getCategory().trim());
+        }
 
         return convertToResponse(courseRepository.save(course));
     }
@@ -299,6 +358,7 @@ public class CourseService {
         response.setAvailableSeats(Math.max(0, course.getCapacity() - course.getEnrolledCount()));
         response.setStatus(course.getStatus() != null ? course.getStatus() : "OPEN");
         response.setEnrollmentDeadline(course.getEnrollmentDeadline());
+        response.setCategory(course.getCategory());
         return response;
     }
 }

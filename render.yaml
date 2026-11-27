@@ -46,6 +46,18 @@ services:
         sync: false # Format: https://academiax-eureka.onrender.com/eureka/ or private URL
       - key: JWT_SECRET
         generateValue: true
+      - key: MAIL_HOST
+        value: "smtp.gmail.com"
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        value: "shrivastava.ashukumar2005@gmail.com"
+      - key: MAIL_PASSWORD
+        sync: false # Set Gmail App Password privately in Render dashboard
+      - key: MAIL_SMTP_AUTH
+        value: "true"
+      - key: MAIL_SMTP_STARTTLS_ENABLE
+        value: "true"
 
   - type: web
     name: academiax-user

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import soa.enrollmentservice.dto.EnrollmentRequest;
 import soa.enrollmentservice.dto.EnrollmentResponse;
+import soa.enrollmentservice.dto.StudentDashboardResponse;
 import soa.enrollmentservice.service.EnrollmentService;
 
 @RestController
@@ -31,6 +32,12 @@ public class EnrollmentController {
     @PostMapping
     public EnrollmentResponse createEnrollment(@RequestBody EnrollmentRequest request) {
         return enrollmentService.createEnrollment(request);
+    }
+
+    // STUDENT DASHBOARD AGGREGATION
+    @GetMapping("/dashboard")
+    public StudentDashboardResponse getStudentDashboard() {
+        return enrollmentService.getStudentDashboard();
     }
 
     // READ ALL

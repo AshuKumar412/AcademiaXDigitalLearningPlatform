@@ -1,34 +1,73 @@
 package soa.authservice.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import soa.authservice.dto.InstructorRegisterRequest;
 import soa.authservice.dto.LoginRequest;
 import soa.authservice.dto.LoginResponse;
+import soa.authservice.dto.OtpInitiationResponse;
+import soa.authservice.dto.PendingInstructorResponse;
 import soa.authservice.dto.RegisterRequest;
 import soa.authservice.dto.RegisterResponse;
+import soa.authservice.dto.ResendOtpRequest;
+import soa.authservice.dto.StudentRegisterRequest;
+import soa.authservice.dto.VerifyOtpRequest;
+import soa.authservice.exception.AccountStatusException;
+import soa.authservice.exception.OtpRateLimitException;
 import soa.authservice.exception.UserAlreadyExistsException;
 import soa.authservice.model.AuthUser;
+import soa.authservice.model.EmailOtp;
 import soa.authservice.repository.AuthUserRepository;
+import soa.authservice.repository.EmailOtpRepository;
 import soa.authservice.security.JwtService;
 
 @Service
 public class AuthService {
 
+    private static final int OTP_EXPIRY_MINUTES = 5;
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
+    private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final String PURPOSE_REGISTRATION = "REGISTRATION";
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final AuthUserRepository authUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final EmailOtpRepository emailOtpRepository;
+    private final OtpEmailService otpEmailService;
 
     public AuthService(AuthUserRepository authUserRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService) {
+        this(authUserRepository, passwordEncoder, jwtService, null, null);
+    }
+
+    @Autowired
+    public AuthService(AuthUserRepository authUserRepository,
+                       PasswordEncoder passwordEncoder,
+                       JwtService jwtService,
+                       EmailOtpRepository emailOtpRepository,
+                       OtpEmailService otpEmailService) {
         this.authUserRepository = authUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.emailOtpRepository = emailOtpRepository;
+        this.otpEmailService = otpEmailService;
     }
 
     @Transactional
@@ -78,6 +117,8 @@ public class AuthService {
         user.setEmail(normalizedEmail);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(role);
+        user.setEnabled(true);
+        user.setAccountStatus("ACTIVE");
 
         AuthUser savedUser = authUserRepository.save(user);
 
@@ -88,6 +129,222 @@ public class AuthService {
         response.setUsername(savedUser.getUsername());
         response.setRole(savedUser.getRole());
 
+        return response;
+    }
+
+    @Transactional
+    public OtpInitiationResponse registerStudent(StudentRegisterRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Registration request cannot be null");
+        }
+        validateRegistrationInputs(
+                request.getFullName(), request.getEmail(), request.getPassword(), request.getConfirmPassword());
+
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        if (authUserRepository.existsByEmailIgnoreCase(normalizedEmail)
+                || authUserRepository.existsByUsernameIgnoreCase(normalizedEmail)) {
+            throw new UserAlreadyExistsException("An account with email '" + normalizedEmail + "' already exists");
+        }
+
+        AuthUser user = new AuthUser();
+        user.setUsername(normalizedEmail);
+        user.setEmail(normalizedEmail);
+        user.setFullName(request.getFullName().trim());
+        user.setStudentId(request.getStudentId() != null && !request.getStudentId().isBlank()
+                ? request.getStudentId().trim() : null);
+        user.setDepartment(request.getDepartment() != null && !request.getDepartment().isBlank()
+                ? request.getDepartment().trim() : null);
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setRole("STUDENT");
+        user.setEnabled(false);
+        user.setAccountStatus("PENDING_VERIFICATION");
+
+        authUserRepository.save(user);
+
+        issueAndSendOtp(normalizedEmail, user.getFullName());
+
+        OtpInitiationResponse response = new OtpInitiationResponse();
+        response.setSuccess(true);
+        response.setMessage("Verification code sent to " + OtpEmailService.maskEmail(normalizedEmail));
+        response.setMaskedEmail(OtpEmailService.maskEmail(normalizedEmail));
+        response.setRole("STUDENT");
+        response.setAccountStatus("PENDING_VERIFICATION");
+        response.setExpiresInSeconds(OTP_EXPIRY_MINUTES * 60);
+        response.setResendCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+        return response;
+    }
+
+    @Transactional
+    public OtpInitiationResponse registerInstructor(InstructorRegisterRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Registration request cannot be null");
+        }
+        validateRegistrationInputs(
+                request.getFullName(), request.getEmail(), request.getPassword(), request.getConfirmPassword());
+
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        if (authUserRepository.existsByEmailIgnoreCase(normalizedEmail)
+                || authUserRepository.existsByUsernameIgnoreCase(normalizedEmail)) {
+            throw new UserAlreadyExistsException("An account with email '" + normalizedEmail + "' already exists");
+        }
+
+        AuthUser user = new AuthUser();
+        user.setUsername(normalizedEmail);
+        user.setEmail(normalizedEmail);
+        user.setFullName(request.getFullName().trim());
+        user.setInstructorId(request.getInstructorId() != null && !request.getInstructorId().isBlank()
+                ? request.getInstructorId().trim() : null);
+        user.setDepartment(request.getDepartment() != null && !request.getDepartment().isBlank()
+                ? request.getDepartment().trim() : null);
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setRole("INSTRUCTOR");
+        user.setEnabled(false);
+        user.setAccountStatus("PENDING_VERIFICATION");
+
+        authUserRepository.save(user);
+
+        issueAndSendOtp(normalizedEmail, user.getFullName());
+
+        OtpInitiationResponse response = new OtpInitiationResponse();
+        response.setSuccess(true);
+        response.setMessage("Verification code sent to " + OtpEmailService.maskEmail(normalizedEmail));
+        response.setMaskedEmail(OtpEmailService.maskEmail(normalizedEmail));
+        response.setRole("INSTRUCTOR");
+        response.setAccountStatus("PENDING_VERIFICATION");
+        response.setExpiresInSeconds(OTP_EXPIRY_MINUTES * 60);
+        response.setResendCooldownSeconds(RESEND_COOLDOWN_SECONDS);
+        return response;
+    }
+
+    @Transactional
+    public RegisterResponse verifyOtp(VerifyOtpRequest request) {
+        if (request == null || request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new IllegalArgumentException("Email is required");
+        }
+        if (request.getOtp() == null || !request.getOtp().trim().matches("^\\d{6}$")) {
+            throw new IllegalArgumentException("A valid 6-digit verification code is required");
+        }
+        if (emailOtpRepository == null) {
+            throw new IllegalStateException("OTP verification repository is not configured");
+        }
+
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        AuthUser user = authUserRepository.findByEmailIgnoreCase(normalizedEmail)
+                .orElseThrow(() -> new IllegalArgumentException("No registration found for this email"));
+
+        if ("ACTIVE".equalsIgnoreCase(user.getAccountStatus()) && user.isEnabled()) {
+            throw new IllegalArgumentException("Account is already verified and active");
+        }
+
+        EmailOtp otpRecord = emailOtpRepository
+                .findTopByEmailIgnoreCaseAndPurposeAndInvalidatedFalseOrderByCreatedAtDesc(
+                        normalizedEmail, PURPOSE_REGISTRATION)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No active verification code found. Please request a new OTP."));
+
+        if (otpRecord.getVerifiedAt() != null) {
+            throw new IllegalArgumentException("This verification code has already been used.");
+        }
+
+        if (otpRecord.getExpiresAt().isBefore(LocalDateTime.now())) {
+            otpRecord.setInvalidated(true);
+            emailOtpRepository.save(otpRecord);
+            throw new IllegalArgumentException("Verification code has expired. Please request a new OTP.");
+        }
+
+        if (otpRecord.getAttempts() >= MAX_OTP_ATTEMPTS) {
+            otpRecord.setInvalidated(true);
+            emailOtpRepository.save(otpRecord);
+            throw new OtpRateLimitException(
+                    "Maximum verification attempts exceeded. Please request a new OTP.");
+        }
+
+        String candidateHash = hashOtp(normalizedEmail, request.getOtp().trim());
+        boolean matches = MessageDigest.isEqual(
+                candidateHash.getBytes(StandardCharsets.UTF_8),
+                otpRecord.getOtpHash().getBytes(StandardCharsets.UTF_8));
+
+        if (!matches) {
+            int nextAttempts = otpRecord.getAttempts() + 1;
+            otpRecord.setAttempts(nextAttempts);
+            if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                otpRecord.setInvalidated(true);
+            }
+            emailOtpRepository.save(otpRecord);
+            if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+                throw new OtpRateLimitException(
+                        "Maximum verification attempts exceeded. Please request a new OTP.");
+            }
+            int remaining = MAX_OTP_ATTEMPTS - nextAttempts;
+            throw new IllegalArgumentException(
+                    "Incorrect verification code. " + remaining + " attempt(s) remaining.");
+        }
+
+        otpRecord.setVerifiedAt(LocalDateTime.now());
+        otpRecord.setInvalidated(true);
+        emailOtpRepository.save(otpRecord);
+
+        if ("INSTRUCTOR".equalsIgnoreCase(user.getRole())) {
+            user.setEnabled(false);
+            user.setAccountStatus("PENDING_APPROVAL");
+        } else {
+            user.setEnabled(true);
+            user.setAccountStatus("ACTIVE");
+        }
+        authUserRepository.save(user);
+
+        RegisterResponse response = new RegisterResponse();
+        response.setSuccess(true);
+        response.setUserId(user.getUsername());
+        response.setUsername(user.getUsername());
+        response.setRole(user.getRole());
+        if ("INSTRUCTOR".equalsIgnoreCase(user.getRole())) {
+            response.setMessage("Email verified. Your instructor account is pending administrator approval before login.");
+        } else {
+            response.setMessage("Email verified successfully. You may now sign in.");
+        }
+        return response;
+    }
+
+    @Transactional
+    public OtpInitiationResponse resendOtp(ResendOtpRequest request) {
+        if (request == null || request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new IllegalArgumentException("Email is required");
+        }
+        if (emailOtpRepository == null) {
+            throw new IllegalStateException("OTP repository is not configured");
+        }
+
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        AuthUser user = authUserRepository.findByEmailIgnoreCase(normalizedEmail)
+                .orElseThrow(() -> new IllegalArgumentException("No registration found for this email"));
+
+        if (!"PENDING_VERIFICATION".equalsIgnoreCase(user.getAccountStatus())) {
+            throw new IllegalArgumentException("Account email is already verified");
+        }
+
+        Optional<EmailOtp> lastOtpOpt = emailOtpRepository
+                .findTopByEmailIgnoreCaseAndPurposeAndInvalidatedFalseOrderByCreatedAtDesc(
+                        normalizedEmail, PURPOSE_REGISTRATION);
+        if (lastOtpOpt.isPresent() && lastOtpOpt.get().getCreatedAt() != null) {
+            long secondsElapsed = Duration.between(lastOtpOpt.get().getCreatedAt(), LocalDateTime.now()).getSeconds();
+            if (secondsElapsed < RESEND_COOLDOWN_SECONDS) {
+                long waitSeconds = RESEND_COOLDOWN_SECONDS - secondsElapsed;
+                throw new OtpRateLimitException(
+                        "Please wait " + waitSeconds + " second(s) before requesting a new code.");
+            }
+        }
+
+        issueAndSendOtp(normalizedEmail, user.getFullName());
+
+        OtpInitiationResponse response = new OtpInitiationResponse();
+        response.setSuccess(true);
+        response.setMessage("A new verification code has been sent to " + OtpEmailService.maskEmail(normalizedEmail));
+        response.setMaskedEmail(OtpEmailService.maskEmail(normalizedEmail));
+        response.setRole(user.getRole());
+        response.setAccountStatus(user.getAccountStatus());
+        response.setExpiresInSeconds(OTP_EXPIRY_MINUTES * 60);
+        response.setResendCooldownSeconds(RESEND_COOLDOWN_SECONDS);
         return response;
     }
 
@@ -112,6 +369,19 @@ public class AuthService {
             throw new BadCredentialsException("Invalid username or password");
         }
 
+        String status = user.getAccountStatus() != null ? user.getAccountStatus().toUpperCase() : "ACTIVE";
+        if ("PENDING_VERIFICATION".equals(status)) {
+            throw new AccountStatusException(
+                    "Email verification required. Please verify your 6-digit OTP before signing in.");
+        }
+        if ("PENDING_APPROVAL".equals(status)) {
+            throw new AccountStatusException(
+                    "Your instructor account is verified and awaiting administrator approval.");
+        }
+        if ("REJECTED".equals(status) || !user.isEnabled()) {
+            throw new AccountStatusException("Account is not active. Please contact an administrator.");
+        }
+
         String token = jwtService.generateToken(
                 user.getUsername(),
                 user.getRole()
@@ -123,5 +393,110 @@ public class AuthService {
         response.setRole(user.getRole());
 
         return response;
+    }
+
+    public List<PendingInstructorResponse> getPendingInstructors() {
+        return authUserRepository.findByRoleAndAccountStatusOrderByIdDesc("INSTRUCTOR", "PENDING_APPROVAL")
+                .stream()
+                .map(this::toPendingInstructorResponse)
+                .toList();
+    }
+
+    @Transactional
+    public PendingInstructorResponse approveInstructor(Long id) {
+        AuthUser user = authUserRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
+        if (!"INSTRUCTOR".equalsIgnoreCase(user.getRole())) {
+            throw new IllegalArgumentException("User is not an instructor");
+        }
+        if ("PENDING_VERIFICATION".equalsIgnoreCase(user.getAccountStatus())) {
+            throw new IllegalArgumentException("Instructor must verify their email OTP before approval");
+        }
+        user.setEnabled(true);
+        user.setAccountStatus("ACTIVE");
+        return toPendingInstructorResponse(authUserRepository.save(user));
+    }
+
+    @Transactional
+    public PendingInstructorResponse rejectInstructor(Long id) {
+        AuthUser user = authUserRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
+        if (!"INSTRUCTOR".equalsIgnoreCase(user.getRole())) {
+            throw new IllegalArgumentException("User is not an instructor");
+        }
+        user.setEnabled(false);
+        user.setAccountStatus("REJECTED");
+        return toPendingInstructorResponse(authUserRepository.save(user));
+    }
+
+    private void validateRegistrationInputs(String fullName, String email, String password, String confirmPassword) {
+        if (fullName == null || fullName.trim().length() < 2) {
+            throw new IllegalArgumentException("Full name is required (minimum 2 characters)");
+        }
+        if (email == null || !EMAIL_PATTERN.matcher(email.trim()).matches()) {
+            throw new IllegalArgumentException("A valid email address is required");
+        }
+        if (password == null || password.length() < 6) {
+            throw new IllegalArgumentException("Password must be at least 6 characters");
+        }
+        if (confirmPassword == null || !password.equals(confirmPassword)) {
+            throw new IllegalArgumentException("Password and confirm password do not match");
+        }
+    }
+
+    private void issueAndSendOtp(String normalizedEmail, String fullName) {
+        if (emailOtpRepository == null || otpEmailService == null) {
+            throw new IllegalStateException("Email OTP subsystem is not configured");
+        }
+
+        // Invalidate any previous active OTPs for this email
+        List<EmailOtp> activeOtps = emailOtpRepository
+                .findByEmailIgnoreCaseAndPurposeAndInvalidatedFalseAndVerifiedAtIsNull(
+                        normalizedEmail, PURPOSE_REGISTRATION);
+        for (EmailOtp old : activeOtps) {
+            old.setInvalidated(true);
+        }
+        if (!activeOtps.isEmpty()) {
+            emailOtpRepository.saveAll(activeOtps);
+        }
+
+        String rawOtp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+
+        EmailOtp otpEntity = new EmailOtp();
+        otpEntity.setEmail(normalizedEmail);
+        otpEntity.setOtpHash(hashOtp(normalizedEmail, rawOtp));
+        otpEntity.setPurpose(PURPOSE_REGISTRATION);
+        otpEntity.setExpiresAt(LocalDateTime.now().plusMinutes(OTP_EXPIRY_MINUTES));
+        otpEntity.setAttempts(0);
+        otpEntity.setInvalidated(false);
+        emailOtpRepository.save(otpEntity);
+
+        otpEmailService.sendOtpEmail(normalizedEmail, fullName, rawOtp);
+    }
+
+    private String hashOtp(String email, String otp) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest((email.toLowerCase() + ":" + otp).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 hashing unavailable", e);
+        }
+    }
+
+    private PendingInstructorResponse toPendingInstructorResponse(AuthUser u) {
+        PendingInstructorResponse res = new PendingInstructorResponse();
+        res.setId(u.getId());
+        res.setUsername(u.getUsername());
+        res.setFullName(u.getFullName());
+        res.setEmail(u.getEmail());
+        res.setInstructorId(u.getInstructorId());
+        res.setDepartment(u.getDepartment());
+        res.setAccountStatus(u.getAccountStatus());
+        return res;
     }
 }

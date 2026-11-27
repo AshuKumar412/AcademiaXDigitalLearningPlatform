@@ -11,8 +11,7 @@ import {
   CheckCircle2,
   XCircle,
   RefreshCw,
-  Printer,
-  X,
+  Download,
 } from 'lucide-react';
 
 const DEFAULT_TUITION_FEE = 500;
@@ -31,8 +30,8 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [processingId, setProcessingId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('CARD');
-  const [receiptPayment, setReceiptPayment] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -50,7 +49,6 @@ export default function PaymentsPage() {
         const payRes = await paymentAPI.getAll();
         setPayments(Array.isArray(payRes.data) ? payRes.data : []);
       } else {
-        // Students fetch payment records per enrollment
         const payList = (
           await Promise.all(
             enrList.map((e) =>
@@ -83,7 +81,6 @@ export default function PaymentsPage() {
     [courses]
   );
 
-  // Enrollments needing payment (PENDING_PAYMENT or PAYMENT_FAILED without a SUCCESS payment)
   const payableEnrollments = useMemo(() => {
     const paidEnrollmentIds = new Set(
       payments
@@ -139,6 +136,27 @@ export default function PaymentsPage() {
     }
   };
 
+  const handleDownloadReceipt = async (payment) => {
+    setDownloadingId(payment.id);
+    try {
+      const res = await paymentAPI.downloadReceipt(payment.id);
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `AcademiaX-Receipt-${payment.receiptNumber || payment.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('PDF fee receipt downloaded.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not download PDF receipt.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const handleAdminStatusUpdate = async (payment, newStatus) => {
     setProcessingId(payment.id);
     try {
@@ -167,8 +185,8 @@ export default function PaymentsPage() {
 
   return (
     <Layout
-      title={role === 'ADMIN' ? 'Payment Monitoring' : 'Tuition Payments'}
-      subtitle="View tuition fee settlements, transaction references, and payment history"
+      title={role === 'ADMIN' ? 'Payment Monitoring' : 'Payment History & Receipts'}
+      subtitle="View tuition fee settlements, transaction references, and download official PDF receipts"
     >
       {error && (
         <div className="mb-6">
@@ -176,7 +194,6 @@ export default function PaymentsPage() {
         </div>
       )}
 
-      {/* Pending Tuition Section for Students */}
       {role === 'STUDENT' && payableEnrollments.length > 0 && (
         <div className="mb-8 bg-white rounded-2xl border border-indigo-200 shadow-xs overflow-hidden">
           <div className="px-6 py-4 bg-indigo-50/70 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -266,7 +283,6 @@ export default function PaymentsPage() {
         </select>
       </div>
 
-      {/* Payment History Table */}
       {loading ? (
         <SkeletonTable rows={5} />
       ) : filteredPayments.length === 0 ? (
@@ -281,10 +297,10 @@ export default function PaymentsPage() {
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   <th className="px-6 py-4">Payment ID</th>
-                  <th className="px-6 py-4">Enrollment</th>
+                  <th className="px-6 py-4">Course & Enrollment</th>
                   <th className="px-6 py-4">Amount</th>
-                  <th className="px-6 py-4">Method</th>
-                  <th className="px-6 py-4">Transaction Ref</th>
+                  <th className="px-6 py-4">Date</th>
+                  <th className="px-6 py-4">Transaction ID</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4 text-right">Actions</th>
                 </tr>
@@ -293,6 +309,8 @@ export default function PaymentsPage() {
                 {filteredPayments.map((p) => {
                   const enr = enrollmentMap.get(p.enrollmentId);
                   const crs = enr ? courseMap.get(enr.courseId) : null;
+                  const isSuccess =
+                    p.paymentStatus === 'SUCCESS' || p.paymentStatus === 'PAID';
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="px-6 py-4 font-mono text-xs text-slate-600">#{p.id}</td>
@@ -308,8 +326,8 @@ export default function PaymentsPage() {
                       <td className="px-6 py-4 font-bold text-slate-900">
                         ₹{Number(p.amount || 0).toFixed(2)}
                       </td>
-                      <td className="px-6 py-4 text-xs font-medium text-slate-600">
-                        {p.paymentMethod || 'CARD'}
+                      <td className="px-6 py-4 text-xs text-slate-500">
+                        {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '—'}
                       </td>
                       <td className="px-6 py-4 font-mono text-xs text-slate-500">
                         {p.transactionId || '—'}
@@ -319,16 +337,19 @@ export default function PaymentsPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="inline-flex items-center gap-2">
-                          <button
-                            onClick={() => setReceiptPayment({ ...p, courseTitle: crs?.title, studentId: enr?.studentId })}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
-                            title="View Receipt"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            Receipt
-                          </button>
+                          {isSuccess && (
+                            <button
+                              onClick={() => handleDownloadReceipt(p)}
+                              disabled={downloadingId === p.id}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 text-xs font-semibold"
+                              title="Download Official PDF Receipt"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              {downloadingId === p.id ? 'Generating...' : 'Download Receipt'}
+                            </button>
+                          )}
 
-                          {role === 'ADMIN' && p.paymentStatus !== 'SUCCESS' && (
+                          {role === 'ADMIN' && !isSuccess && (
                             <>
                               <button
                                 onClick={() => handleAdminStatusUpdate(p, 'SUCCESS')}
@@ -363,77 +384,6 @@ export default function PaymentsPage() {
                 })}
               </tbody>
             </table>
-          </div>
-        </div>
-      )}
-
-      {/* Printable Fee Receipt Modal */}
-      {receiptPayment && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-8 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">AcademiaX Fee Receipt</h3>
-                <p className="text-xs text-slate-500">Official Tuition Payment Record</p>
-              </div>
-              <button
-                onClick={() => setReceiptPayment(null)}
-                className="p-2 rounded-xl text-slate-400 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Payment ID</span>
-                <span className="font-mono font-semibold">#{receiptPayment.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Transaction Ref</span>
-                <span className="font-mono text-xs">{receiptPayment.transactionId || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Enrollment ID</span>
-                <span className="font-semibold">#{receiptPayment.enrollmentId}</span>
-              </div>
-              {receiptPayment.studentId && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Student ID</span>
-                  <span className="font-semibold">{receiptPayment.studentId}</span>
-                </div>
-              )}
-              {receiptPayment.courseTitle && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Course</span>
-                  <span className="font-semibold text-right">{receiptPayment.courseTitle}</span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-slate-500">Payment Method</span>
-                <span className="font-semibold">{receiptPayment.paymentMethod || 'CARD'}</span>
-              </div>
-              <div className="flex justify-between items-center pt-3 border-t border-slate-100">
-                <span className="text-slate-500">Status</span>
-                <StatusBadge status={receiptPayment.paymentStatus} />
-              </div>
-              <div className="flex justify-between items-center pt-2">
-                <span className="font-bold text-slate-900">Total Amount</span>
-                <span className="text-xl font-bold text-indigo-600">
-                  ₹{Number(receiptPayment.amount || 0).toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3 print:hidden">
-              <button
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
-              >
-                <Printer className="w-4 h-4" />
-                Print / Save PDF
-              </button>
-            </div>
           </div>
         </div>
       )}

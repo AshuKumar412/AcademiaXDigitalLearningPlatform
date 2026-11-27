@@ -1,9 +1,11 @@
 package soa.paymentservice.service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -11,10 +13,13 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import soa.paymentservice.client.CourseClient;
 import soa.paymentservice.client.EnrollmentClient;
+import soa.paymentservice.client.UserClient;
 import soa.paymentservice.dto.EnrollmentClientResponse;
 import soa.paymentservice.dto.PaymentRequest;
 import soa.paymentservice.dto.PaymentResponse;
+import soa.paymentservice.exception.InvalidReceiptRequestException;
 import soa.paymentservice.exception.PaymentNotFoundException;
 import soa.paymentservice.model.Payment;
 import soa.paymentservice.repository.PaymentRepository;
@@ -24,10 +29,22 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final EnrollmentClient enrollmentClient;
+    private final CourseClient courseClient;
+    private final UserClient userClient;
 
     public PaymentService(PaymentRepository paymentRepository, EnrollmentClient enrollmentClient) {
+        this(paymentRepository, enrollmentClient, null, null);
+    }
+
+    @Autowired
+    public PaymentService(PaymentRepository paymentRepository,
+                          EnrollmentClient enrollmentClient,
+                          CourseClient courseClient,
+                          UserClient userClient) {
         this.paymentRepository = paymentRepository;
         this.enrollmentClient = enrollmentClient;
+        this.courseClient = courseClient;
+        this.userClient = userClient;
     }
 
     // CREATE - validates enrollment exists + enforces student ownership, checks status, prevents duplicate payment, and notifies enrollment service
@@ -132,6 +149,9 @@ public class PaymentService {
             }
         }
         payment.setPaymentStatus(status);
+        if ("SUCCESS".equalsIgnoreCase(status) && (payment.getReceiptNumber() == null || payment.getReceiptNumber().isBlank())) {
+            payment.setReceiptNumber("RCP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        }
 
         Payment savedPayment = paymentRepository.save(payment);
 
@@ -238,6 +258,66 @@ public class PaymentService {
         return convertToResponse(paymentRepository.save(payment));
     }
 
+    // GENERATE PDF FEE RECEIPT (Only for SUCCESS/PAID payments, owner or ADMIN)
+    @Transactional
+    public ReceiptDownload generateReceiptPdf(Long id) {
+        Payment payment = paymentRepository.findById(id)
+                .orElseThrow(() -> new PaymentNotFoundException("Payment not found with id: " + id));
+
+        checkPaymentOwnership(payment);
+
+        if (!"SUCCESS".equalsIgnoreCase(payment.getPaymentStatus())
+                && !"PAID".equalsIgnoreCase(payment.getPaymentStatus())) {
+            throw new InvalidReceiptRequestException(
+                    "Fee receipt can only be generated for successful payments. Current status: "
+                            + payment.getPaymentStatus());
+        }
+
+        if (payment.getReceiptNumber() == null || payment.getReceiptNumber().isBlank()) {
+            payment.setReceiptNumber("RCP-" + payment.getId() + "-"
+                    + UUID.randomUUID().toString().substring(0, 6).toUpperCase());
+            payment = paymentRepository.save(payment);
+        }
+
+        String studentId = null;
+        String studentName = null;
+        String courseName = null;
+
+        try {
+            EnrollmentClientResponse enrollment = enrollmentClient.getEnrollmentById(payment.getEnrollmentId());
+            if (enrollment != null) {
+                studentId = enrollment.getStudentId();
+                if (courseClient != null && enrollment.getCourseId() != null) {
+                    try {
+                        Map<String, Object> course = courseClient.getCourseById(enrollment.getCourseId());
+                        if (course != null && course.get("title") != null) {
+                            courseName = String.valueOf(course.get("title"));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (userClient != null && studentId != null) {
+                    try {
+                        Map<String, Object> user = userClient.getUserById(studentId);
+                        if (user != null && user.get("name") != null) {
+                            studentName = String.valueOf(user.get("name"));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        byte[] pdfBytes = ReceiptPdfGenerator.buildReceiptPdf(
+                payment, payment.getReceiptNumber(), studentId, studentName, courseName);
+
+        return new ReceiptDownload(payment.getReceiptNumber(), pdfBytes);
+    }
+
+    public record ReceiptDownload(String receiptNumber, byte[] content) {
+    }
+
     // DELETE
     public void deletePayment(Long id) {
         Payment payment = paymentRepository.findById(id)
@@ -330,6 +410,7 @@ public class PaymentService {
         response.setIdempotencyKey(payment.getIdempotencyKey());
         response.setTransactionId(payment.getTransactionId());
         response.setPaymentMethod(payment.getPaymentMethod());
+        response.setReceiptNumber(payment.getReceiptNumber());
         response.setCreatedAt(payment.getCreatedAt());
         response.setUpdatedAt(payment.getUpdatedAt());
         return response;
