@@ -20,7 +20,7 @@ services:
     rootDir: auth-service
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /actuator/health
+    healthCheckPath: /actuator/health/liveness
     envVars:
       - key: DB_URL
         sync: false # jdbc:postgresql://<internal-host>:5432/academiax
