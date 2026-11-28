@@ -56,6 +56,12 @@ public class Course {
 
     private String duration;
 
+    @Column(name = "average_rating", nullable = false, columnDefinition = "double precision default 0")
+    private double averageRating = 0.0;
+
+    @Column(name = "review_count", nullable = false, columnDefinition = "integer default 0")
+    private int reviewCount = 0;
+
     public Long getId() { 
         return id; 
     }
@@ -173,5 +179,19 @@ public class Course {
     }
     public void setDuration(String duration) {
         this.duration = duration;
+    }
+
+    public double getAverageRating() {
+        return averageRating;
+    }
+    public void setAverageRating(double averageRating) {
+        this.averageRating = averageRating;
+    }
+
+    public int getReviewCount() {
+        return reviewCount;
+    }
+    public void setReviewCount(int reviewCount) {
+        this.reviewCount = reviewCount;
     }
 }

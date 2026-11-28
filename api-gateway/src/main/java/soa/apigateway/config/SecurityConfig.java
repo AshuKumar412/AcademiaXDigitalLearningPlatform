@@ -43,7 +43,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/auth/admin/**").hasRole("ADMIN")
                         .requestMatchers("/auth/**", "/actuator/**", "/gateway/**", "/gateway", "/error").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}", "/courses/{id:[0-9]+}/reviews").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

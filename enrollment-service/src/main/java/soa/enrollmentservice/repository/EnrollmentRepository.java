@@ -29,4 +29,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     Optional<Enrollment> findByIdempotencyKey(String idempotencyKey);
 
     List<Enrollment> findByStatusAndCreatedAtBefore(String status, LocalDateTime cutoff);
+
+    long countByStatus(String status);
+
+    List<Enrollment> findAllByOrderByCreatedAtDesc();
 }

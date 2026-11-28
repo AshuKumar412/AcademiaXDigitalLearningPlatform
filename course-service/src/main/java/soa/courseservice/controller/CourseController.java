@@ -17,16 +17,22 @@ import soa.courseservice.dto.CourseContentResponse;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
 import soa.courseservice.dto.CourseSearchResponse;
+import soa.courseservice.dto.InstructorAnalyticsResponse;
+import soa.courseservice.dto.ReviewRequest;
+import soa.courseservice.dto.ReviewResponse;
 import soa.courseservice.service.CourseService;
+import soa.courseservice.service.ReviewService;
 
 @RestController
 @RequestMapping("/courses")
 public class CourseController {
 
     private final CourseService courseService;
+    private final ReviewService reviewService;
 
-    public CourseController(CourseService courseService) {
+    public CourseController(CourseService courseService, ReviewService reviewService) {
         this.courseService = courseService;
+        this.reviewService = reviewService;
     }
 
     // CREATE
@@ -104,6 +110,34 @@ public class CourseController {
     @GetMapping("/{id}/content")
     public CourseContentResponse getProtectedCourseContent(@PathVariable Long id) {
         return courseService.getProtectedCourseContent(id);
+    }
+
+    // COURSE REVIEWS & RATINGS (Phase 12)
+    @GetMapping("/{id}/reviews")
+    public List<ReviewResponse> getCourseReviews(@PathVariable Long id) {
+        return reviewService.getReviewsForCourse(id);
+    }
+
+    @PostMapping("/{id}/reviews")
+    public ReviewResponse submitCourseReview(
+            @PathVariable Long id,
+            @RequestBody ReviewRequest request) {
+        return reviewService.submitReview(id, request);
+    }
+
+    @DeleteMapping("/{id}/reviews/{reviewId}")
+    public ResponseEntity<Void> deleteCourseReview(
+            @PathVariable Long id,
+            @PathVariable Long reviewId) {
+        reviewService.deleteReview(id, reviewId);
+        return ResponseEntity.noContent().build();
+    }
+
+    // INSTRUCTOR ANALYTICS DASHBOARD (Phase 9)
+    @GetMapping("/instructor/analytics")
+    public InstructorAnalyticsResponse getInstructorAnalytics(
+            @RequestParam(required = false) String instructorId) {
+        return courseService.getInstructorAnalytics(instructorId);
     }
 
     // READ BY INSTRUCTOR ID

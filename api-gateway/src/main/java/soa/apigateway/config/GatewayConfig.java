@@ -65,6 +65,16 @@ public class GatewayConfig {
                                 )
                                 .filter(lb("PAYMENT-SERVICE"))
                                 .build()
+                )
+
+                .and(
+                        GatewayRouterFunctions.route("auth-service-admin-settings")
+                                .route(
+                                        request -> request.path().startsWith("/admin/settings"),
+                                        HandlerFunctions.http()
+                                )
+                                .filter(lb("AUTH-SERVICE"))
+                                .build()
                 );
     }
 }

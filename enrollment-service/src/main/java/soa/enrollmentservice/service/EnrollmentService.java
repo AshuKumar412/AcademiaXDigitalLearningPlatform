@@ -562,6 +562,11 @@ public class EnrollmentService {
                 .toList();
     }
 
+    /** Raw model list for the admin report endpoint (ADMIN-only). */
+    public java.util.List<Enrollment> getAllEnrollmentsRaw() {
+        return enrollmentRepository.findAllByOrderByCreatedAtDesc();
+    }
+
     // READ BY ID
     public EnrollmentResponse getEnrollmentById(Long id) {
         Enrollment enrollment = enrollmentRepository.findById(id)

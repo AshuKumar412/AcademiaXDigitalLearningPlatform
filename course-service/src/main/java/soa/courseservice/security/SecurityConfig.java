@@ -34,8 +34,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/courses/pending-approval", "/courses/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/courses/*/approve", "/courses/*/reject").hasRole("ADMIN")
                         // Public course catalogue — no authentication required for browsing
-                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}").permitAll()
-                        // Instructor-specific listing requires auth
+                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}", "/courses/{id:[0-9]+}/reviews").permitAll()
+                        // Course reviews — STUDENT can submit; STUDENT/ADMIN can delete
+                        .requestMatchers(HttpMethod.POST, "/courses/*/reviews").hasRole("STUDENT")
+                        .requestMatchers(HttpMethod.DELETE, "/courses/*/reviews/*").hasAnyRole("STUDENT", "ADMIN")
+                        // Instructor analytics & listing require auth
+                        .requestMatchers(HttpMethod.GET, "/courses/instructor/analytics").hasAnyRole("INSTRUCTOR", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/courses/**").authenticated()
                         // Course creation, update, deletion requires INSTRUCTOR or ADMIN role
                         .requestMatchers(HttpMethod.POST, "/courses/**").hasAnyRole("INSTRUCTOR", "ADMIN")

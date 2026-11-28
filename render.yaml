@@ -1,14 +1,9 @@
 # Render Blueprint for AcademiaX Microservices
+# Connects to the EXISTING Render PostgreSQL database: academiax (Oregon)
+# Do NOT add a databases: block here — use the existing academiax database via DB_URL, DB_USERNAME, DB_PASSWORD.
 # Note: On Render Free Tier (512MB RAM per instance, spin-down after 15m inactivity),
-# running 7 separate Spring Boot JVMs simultaneously may exceed free-tier resource quotas
-# or experience cold-start timeouts during Eureka discovery. Starter/Standard plans are recommended
-# for production, or Docker Compose on a single VM.
-
-databases:
-  - name: academiax-db
-    databaseName: academiax_db
-    user: academiax_user
-    plan: free
+# running 7 separate Spring Boot JVMs simultaneously may experience cold-start delays.
+# Starter/Standard plans are recommended for production.
 
 services:
   - type: web
@@ -18,9 +13,6 @@ services:
     dockerfilePath: ./Dockerfile
     plan: free
     healthCheckPath: /actuator/health
-    envVars:
-      - key: SERVER_PORT
-        value: "8761"
 
   - type: web
     name: academiax-auth
@@ -30,22 +22,30 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8081"
       - key: DB_URL
-        sync: false # Format: jdbc:postgresql://<host>:5432/academiax_db
+        sync: false # jdbc:postgresql://<internal-host>:5432/academiax
       - key: DB_USERNAME
-        fromDatabase:
-          name: academiax-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: academiax-db
-          property: password
+        sync: false
       - key: EUREKA_SERVER_URL
-        sync: false # Format: https://academiax-eureka.onrender.com/eureka/ or private URL
+        sync: false # https://academiax-eureka.onrender.com/eureka/
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-auth.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
+      - key: USER_SERVICE_URL
+        sync: false # https://academiax-user.onrender.com
       - key: JWT_SECRET
-        generateValue: true
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
       - key: MAIL_HOST
         value: "smtp.gmail.com"
       - key: MAIL_PORT
@@ -53,7 +53,7 @@ services:
       - key: MAIL_USERNAME
         value: "shrivastava.ashukumar2005@gmail.com"
       - key: MAIL_PASSWORD
-        sync: false # Set Gmail App Password privately in Render dashboard
+        sync: false
       - key: MAIL_SMTP_AUTH
         value: "true"
       - key: MAIL_SMTP_STARTTLS_ENABLE
@@ -67,22 +67,28 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8082"
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: academiax-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: academiax-db
-          property: password
+        sync: false
       - key: EUREKA_SERVER_URL
         sync: false
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-user.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
       - key: JWT_SECRET
-        sync: false # Must match academiax-auth JWT_SECRET
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
 
   - type: web
     name: academiax-course
@@ -92,21 +98,27 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8083"
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: academiax-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: academiax-db
-          property: password
+        sync: false
       - key: EUREKA_SERVER_URL
         sync: false
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-course.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
       - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
         sync: false
 
   - type: web
@@ -117,21 +129,27 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8084"
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: academiax-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: academiax-db
-          property: password
+        sync: false
       - key: EUREKA_SERVER_URL
         sync: false
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-enrollment.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
       - key: JWT_SECRET
+        sync: false
+      - key: INTERNAL_SERVICE_SECRET
         sync: false
 
   - type: web
@@ -142,22 +160,36 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8085"
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: academiax-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: academiax-db
-          property: password
+        sync: false
       - key: EUREKA_SERVER_URL
         sync: false
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-payment.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
       - key: JWT_SECRET
         sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
+      - key: RAZORPAY_ENABLED
+        value: "false"
+      - key: MANUAL_UPI_ID
+        value: "academiax@upi"
+      - key: MANUAL_UPI_PAYEE
+        value: "AcademiaX Education"
+      - key: TAX_RATE
+        value: "0.18"
 
   - type: web
     name: academiax-gateway
@@ -167,11 +199,21 @@ services:
     plan: free
     healthCheckPath: /actuator/health
     envVars:
-      - key: SERVER_PORT
-        value: "8080"
       - key: EUREKA_SERVER_URL
         sync: false
+      - key: EUREKA_PREFER_IP
+        value: "false"
+      - key: EUREKA_INSTANCE_HOSTNAME
+        sync: false # academiax-gateway.onrender.com
+      - key: EUREKA_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_SECURE_PORT
+        value: "443"
       - key: JWT_SECRET
         sync: false
+      - key: INTERNAL_SERVICE_SECRET
+        sync: false
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://*.vercel.app,http://localhost:5173"
+        sync: false # Set to exact Vercel production domain, e.g. https://academiax.vercel.app

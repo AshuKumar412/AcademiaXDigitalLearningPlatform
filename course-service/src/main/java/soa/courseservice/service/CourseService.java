@@ -1,7 +1,10 @@
 package soa.courseservice.service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,11 +21,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import feign.FeignException;
 import soa.courseservice.client.EnrollmentClient;
+import soa.courseservice.client.PaymentClient;
 import soa.courseservice.client.UserClient;
 import soa.courseservice.dto.CourseContentResponse;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
 import soa.courseservice.dto.CourseSearchResponse;
+import soa.courseservice.dto.InstructorAnalyticsResponse;
 import soa.courseservice.dto.UserResponse;
 import soa.courseservice.exception.CourseNotFoundException;
 import soa.courseservice.exception.InstructorValidationException;
@@ -36,16 +41,25 @@ public class CourseService {
     private final CourseRepository courseRepository;
     private final UserClient userClient;
     private final EnrollmentClient enrollmentClient;
+    private final PaymentClient paymentClient;
 
     public CourseService(CourseRepository courseRepository, UserClient userClient) {
-        this(courseRepository, userClient, null);
+        this(courseRepository, userClient, null, null);
+    }
+
+    public CourseService(CourseRepository courseRepository, UserClient userClient, EnrollmentClient enrollmentClient) {
+        this(courseRepository, userClient, enrollmentClient, null);
     }
 
     @Autowired
-    public CourseService(CourseRepository courseRepository, UserClient userClient, EnrollmentClient enrollmentClient) {
+    public CourseService(CourseRepository courseRepository,
+                         UserClient userClient,
+                         EnrollmentClient enrollmentClient,
+                         PaymentClient paymentClient) {
         this.courseRepository = courseRepository;
         this.userClient = userClient;
         this.enrollmentClient = enrollmentClient;
+        this.paymentClient = paymentClient;
     }
 
     // CREATE - validates instructor exists via User Service and has INSTRUCTOR role
@@ -308,6 +322,97 @@ public class CourseService {
                 .toList();
     }
 
+    // INSTRUCTOR ANALYTICS DASHBOARD (Phase 9)
+    public InstructorAnalyticsResponse getInstructorAnalytics(String requestedInstructorId) {
+        if (!isCurrentUserAdmin() && !isCurrentUserInstructor()) {
+            throw new AccessDeniedException("Only instructors or admins can view instructor analytics");
+        }
+        String targetInstructorId = getCurrentUser();
+        if (isCurrentUserAdmin() && requestedInstructorId != null && !requestedInstructorId.isBlank()) {
+            targetInstructorId = requestedInstructorId.trim();
+        }
+        if (targetInstructorId == null || targetInstructorId.isBlank()) {
+            throw new AccessDeniedException("Unable to resolve instructor identity");
+        }
+
+        List<Course> courses = courseRepository.findByInstructorId(targetInstructorId);
+        InstructorAnalyticsResponse response = new InstructorAnalyticsResponse();
+        response.setInstructorId(targetInstructorId);
+        response.setTotalCourses(courses.size());
+
+        int publishedCount = 0;
+        int totalEnrolled = 0;
+        int totalCap = 0;
+        int totalReviews = 0;
+        double weightedRatingSum = 0.0;
+        List<Long> courseIds = new ArrayList<>();
+
+        for (Course c : courses) {
+            courseIds.add(c.getId());
+            if ("PUBLISHED".equalsIgnoreCase(c.getApprovalStatus())) {
+                publishedCount++;
+            }
+            totalEnrolled += c.getEnrolledCount();
+            totalCap += c.getCapacity();
+            totalReviews += c.getReviewCount();
+            weightedRatingSum += c.getAverageRating() * c.getReviewCount();
+        }
+
+        response.setPublishedCourses(publishedCount);
+        response.setTotalEnrolledStudents(totalEnrolled);
+        response.setTotalCapacity(totalCap);
+        response.setTotalReviews(totalReviews);
+        response.setAverageRating(totalReviews == 0 ? 0.0 : Math.round((weightedRatingSum / totalReviews) * 100.0) / 100.0);
+
+        BigDecimal totalRevenue = BigDecimal.ZERO;
+        int verifiedPurchases = 0;
+        Map<String, BigDecimal> revenueByCourse = Map.of();
+
+        if (!courseIds.isEmpty() && paymentClient != null) {
+            try {
+                Map<String, Object> revData = paymentClient.getRevenueByCourses(courseIds);
+                if (revData != null) {
+                    if (revData.get("totalRevenue") != null) {
+                        totalRevenue = new BigDecimal(String.valueOf(revData.get("totalRevenue")));
+                    }
+                    if (revData.get("verifiedPurchases") instanceof Number n) {
+                        verifiedPurchases = n.intValue();
+                    }
+                    if (revData.get("revenueByCourse") instanceof Map<?, ?> rawMap) {
+                        Map<String, BigDecimal> parsed = new java.util.HashMap<>();
+                        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                            if (entry.getKey() != null && entry.getValue() != null) {
+                                parsed.put(String.valueOf(entry.getKey()), new BigDecimal(String.valueOf(entry.getValue())));
+                            }
+                        }
+                        revenueByCourse = parsed;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Keep zero revenue if payment-service is unreachable; never fabricate data
+            }
+        }
+
+        response.setTotalRevenue(totalRevenue);
+        response.setVerifiedPurchases(verifiedPurchases);
+
+        List<InstructorAnalyticsResponse.CourseMetric> metrics = new ArrayList<>();
+        for (Course c : courses) {
+            InstructorAnalyticsResponse.CourseMetric m = new InstructorAnalyticsResponse.CourseMetric();
+            m.setCourseId(c.getId());
+            m.setTitle(c.getTitle());
+            m.setApprovalStatus(c.getApprovalStatus());
+            m.setEnrolledCount(c.getEnrolledCount());
+            m.setCapacity(c.getCapacity());
+            m.setAverageRating(c.getAverageRating());
+            m.setReviewCount(c.getReviewCount());
+            m.setRevenue(revenueByCourse.getOrDefault(String.valueOf(c.getId()), BigDecimal.ZERO));
+            metrics.add(m);
+        }
+        response.setCourses(metrics);
+        return response;
+    }
+
     // ATOMIC SEAT RESERVATION (Concurrency-safe)
     @Transactional
     public boolean reserveSeat(Long id) {
@@ -561,6 +666,8 @@ public class CourseService {
         response.setFeaturedFlag(course.isFeaturedFlag());
         response.setSyllabus(course.getSyllabus());
         response.setDuration(course.getDuration());
+        response.setAverageRating(course.getAverageRating());
+        response.setReviewCount(course.getReviewCount());
         // Compute availability label
         int available = Math.max(0, course.getCapacity() - course.getEnrolledCount());
         if (available == 0) {

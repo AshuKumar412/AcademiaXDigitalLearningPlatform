@@ -22,4 +22,6 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
     List<Purchase> findByStudentIdOrderByCreatedAtDesc(String studentId);
 
     List<Purchase> findByStatusOrderBySubmittedAtAsc(String status);
+
+    List<Purchase> findByCourseIdInAndStatus(List<Long> courseIds, String status);
 }

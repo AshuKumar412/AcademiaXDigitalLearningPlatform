@@ -54,6 +54,12 @@ public class PurchaseController {
         return ResponseEntity.ok(purchaseService.getPendingVerificationQueue());
     }
 
+    @GetMapping("/purchases/internal/revenue-by-courses")
+    public ResponseEntity<java.util.Map<String, Object>> getRevenueByCourses(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) List<Long> courseIds) {
+        return ResponseEntity.ok(purchaseService.getRevenueByCourses(courseIds));
+    }
+
     @PostMapping("/purchases/{id}/verify")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<PurchaseResponse> verifyPurchase(@PathVariable Long id) {

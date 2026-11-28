@@ -1,48 +1,81 @@
 # AcademiaX Deployment Guide (Render + Vercel)
 
 ## 1. Prerequisites
-- GitHub Repository: `https://github.com/AshuKumar412/AcademiaXDigitalLearningPlatform.git`
-- Render account (for PostgreSQL + 7 Spring Boot Docker services)
+- GitHub Repository: `https://github.com/AshuKumar412/AcademiaXDigitalLearningPlatform.git` (`main` branch)
+- Render account with the **existing** Render PostgreSQL database `academiax` (Region: Oregon)
 - Vercel account (for React + Vite frontend)
 
 ---
 
-## 2. Backend Deployment on Render
+## 2. Existing Render PostgreSQL Database (`academiax`)
 
-### Step A: PostgreSQL Database
-1. In Render Dashboard, create a **PostgreSQL** instance (`academiax-db`).
-2. Copy the **Internal Database URL** host/port/database and credentials.
-3. Construct the JDBC URL for all services:
-   `jdbc:postgresql://<INTERNAL_HOST>:5432/<DATABASE_NAME>`
+> **Important:** Use the already-created `academiax` Render PostgreSQL database. Do **not** create a second database or reset/drop existing tables.
 
-### Step B: Deploy Services in Dependency Order
-A `render.yaml` Blueprint is included at the repository root. You can either use **New → Blueprint** or deploy services individually as **Docker Web Services**:
-
-1. **eureka-server** (`rootDir: eureka-server`, port `8761`, health check `/actuator/health`)
-2. **auth-service** (`rootDir: auth-service`, port `8081`)
-3. **user-service** (`rootDir: user-service`, port `8082`)
-4. **course-service** (`rootDir: course-service`, port `8083`)
-5. **enrollment-service** (`rootDir: enrollment-service`, port `8084`)
-6. **payment-service** (`rootDir: payment-service`, port `8085`)
-7. **api-gateway** (`rootDir: api-gateway`, port `8080`, public entry point)
-
-### Step C: Required Environment Variables
-Set the following across the Spring Boot services:
-- `DB_URL`: `jdbc:postgresql://<RENDER_PG_HOST>:5432/academiax_db`
-- `DB_USERNAME`: Render Postgres username
-- `DB_PASSWORD`: Render Postgres password
-- `EUREKA_SERVER_URL`: `http://academiax-eureka:8761/eureka/` (or your Eureka Render private/public URL)
-- `JWT_SECRET`: Identical 32+ character secret across `api-gateway`, `auth-service`, `user-service`, `course-service`, `enrollment-service`, and `payment-service`.
-- `CORS_ALLOWED_ORIGINS` (on `api-gateway`): `https://your-vercel-app.vercel.app,http://localhost:5173`
-
-> **Render Free-Tier Limitations:**
-> Render free web services provide 512 MB RAM and spin down after 15 minutes of inactivity. Running 7 Java 25 Spring Boot JVMs on free instances may cause slow cold-starts or Eureka registration delays. For reliable production operation, use Render Starter/Standard instances or deploy the included `docker-compose.yml` on a single cloud VM (e.g., 4 GB+ RAM).
+- **Internal Database URL (for Render Spring Boot services in Oregon):**
+  `DB_URL=jdbc:postgresql://<INTERNAL_HOST>:5432/academiax`
+- **External Database URL (for local pgAdmin 4 administration only):**
+  Host `<EXTERNAL_HOST>.oregon-postgres.render.com`, Port `5432`, Database `academiax`, SSL Mode `Require`
+- **Flyway Migrations:** `course-service` runs Flyway (`V0__init_courses_table.sql`, `V1__course_marketplace_columns.sql`, `V2__course_reviews.sql`) with `ddl-auto=validate`. Other JPA services use `ddl-auto=update`.
 
 ---
 
-## 3. Frontend Deployment on Vercel
+## 3. Backend Deployment on Render
 
-1. Import `https://github.com/AshuKumar412/AcademiaXDigitalLearningPlatform` in **Vercel**.
+### Step A: Deploy Services in Dependency Order
+A `render.yaml` Blueprint is included at the repository root (without a `databases:` block so it connects to your existing `academiax` database). Deploy via **New → Blueprint** or create 7 **Docker Web Services** in this order:
+
+1. **academiax-eureka** (`rootDir: eureka-server`, health check `/actuator/health`)
+2. **academiax-gateway** (`rootDir: api-gateway`, health check `/actuator/health`, public entry point)
+3. **academiax-auth** (`rootDir: auth-service`, health check `/actuator/health`)
+4. **academiax-user** (`rootDir: user-service`, health check `/actuator/health`)
+5. **academiax-course** (`rootDir: course-service`, health check `/actuator/health`)
+6. **academiax-enrollment** (`rootDir: enrollment-service`, health check `/actuator/health`)
+7. **academiax-payment** (`rootDir: payment-service`, health check `/actuator/health`)
+
+Each service automatically binds to Render's injected `PORT` via `server.port=${PORT:${SERVER_PORT:<default>}}`.
+
+### Step B: Required Environment Variables
+Set the following in Render Dashboard (never commit secrets to Git):
+
+**Database (all DB-backed services: auth, user, course, enrollment, payment):**
+- `DB_URL`: `jdbc:postgresql://<INTERNAL_HOST>:5432/academiax`
+- `DB_USERNAME`: Render Postgres username
+- `DB_PASSWORD`: Render Postgres password
+
+**Service Discovery (gateway, auth, user, course, enrollment, payment):**
+- `EUREKA_SERVER_URL`: `https://<eureka-service>.onrender.com/eureka/`
+- `EUREKA_PREFER_IP`: `false`
+- `EUREKA_INSTANCE_HOSTNAME`: `<this-service>.onrender.com`
+- `EUREKA_NON_SECURE_PORT_ENABLED`: `false`
+- `EUREKA_SECURE_PORT_ENABLED`: `true`
+- `EUREKA_SECURE_PORT`: `443`
+
+**Auth -> User internal URL (auth-service):**
+- `USER_SERVICE_URL`: `https://<user-service>.onrender.com`
+
+**Security (gateway, auth, user, course, enrollment, payment):**
+- `JWT_SECRET`: Identical strong 32+ character secret across all 6 services.
+- `INTERNAL_SERVICE_SECRET`: Identical strong secret across all 6 services.
+
+**Gmail SMTP (auth-service):**
+- `MAIL_HOST=smtp.gmail.com`
+- `MAIL_PORT=587`
+- `MAIL_USERNAME=shrivastava.ashukumar2005@gmail.com`
+- `MAIL_PASSWORD`: Gmail App Password (stored privately in Render)
+- `MAIL_SMTP_AUTH=true`
+- `MAIL_SMTP_STARTTLS_ENABLE=true`
+
+**CORS (api-gateway):**
+- `CORS_ALLOWED_ORIGINS`: Exact Vercel production URL (e.g., `https://your-app.vercel.app`) — no `localhost` or wildcard `*` in production.
+
+> **Render Free-Tier Limitations:**
+> Render free web services provide 512 MB RAM and spin down after 15 minutes of inactivity. Running 7 Java 25 Spring Boot JVMs on free instances may cause cold-start delays or Eureka registration timeouts. Starter/Standard plans are recommended for production.
+
+---
+
+## 4. Frontend Deployment on Vercel
+
+1. Import `https://github.com/AshuKumar412/AcademiaXDigitalLearningPlatform` in **Vercel** (`main` branch).
 2. Configure Build Settings:
    - **Root Directory**: `frontend`
    - **Framework Preset**: `Vite`
@@ -50,6 +83,6 @@ Set the following across the Spring Boot services:
    - **Build Command**: `npm run build`
    - **Output Directory**: `dist`
 3. Add Environment Variable:
-   - `VITE_API_BASE_URL=https://YOUR-RENDER-API-GATEWAY-URL.onrender.com`
-4. SPA routing fallback is pre-configured in `frontend/vercel.json`.
-5. After Vercel assigns your production URL, add it to `CORS_ALLOWED_ORIGINS` on `academiax-gateway` in Render.
+   - `VITE_API_BASE_URL=https://<your-render-api-gateway>.onrender.com`
+4. SPA routing fallback is configured in `frontend/vercel.json`.
+5. After Vercel deploys, copy the exact production Vercel URL and set `CORS_ALLOWED_ORIGINS` on `academiax-gateway` in Render.

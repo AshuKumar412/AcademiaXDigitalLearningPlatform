@@ -33,6 +33,10 @@ public class SecurityConfig {
                         // Waitlist endpoints
                         .requestMatchers(HttpMethod.GET, "/waitlist/*/position").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.GET, "/waitlist/*").hasRole("ADMIN")
+                        // Certificate download — student's own or ADMIN
+                        .requestMatchers(HttpMethod.GET, "/enrollments/*/certificate").authenticated()
+                        // Admin reporting endpoint
+                        .requestMatchers(HttpMethod.GET, "/enrollments/admin/report").hasRole("ADMIN")
                         // Inter-service check
                         .requestMatchers(HttpMethod.GET, "/enrollments/*/exists", "/enrollments/check-access").authenticated()
                         // Enrollment creation restricted to STUDENT and ADMIN

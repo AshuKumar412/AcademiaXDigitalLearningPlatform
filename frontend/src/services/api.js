@@ -148,3 +148,37 @@ export const purchaseAPI = {
   reject: (id, reason) => api.post(`/purchases/${id}/reject`, { reason }),
   refund: (id, reason) => api.post(`/purchases/${id}/refund`, { reason }),
 };
+
+// --- Reviews & Ratings (Phase 12) ---
+export const reviewAPI = {
+  getForCourse: (courseId) => api.get(`/courses/${courseId}/reviews`),
+  submit: (courseId, data) => api.post(`/courses/${courseId}/reviews`, data),
+  delete: (courseId, reviewId) => api.delete(`/courses/${courseId}/reviews/${reviewId}`),
+};
+
+// --- Instructor Analytics (Phase 9) ---
+export const instructorAPI = {
+  getAnalytics: (instructorId) =>
+    api.get('/courses/instructor/analytics', instructorId ? { params: { instructorId } } : {}),
+};
+
+// --- Platform Settings (Phase 14) ---
+export const settingsAPI = {
+  getAll: () => api.get('/admin/settings'),
+  get: (key) => api.get(`/admin/settings/${key}`),
+  update: (key, value, description) => api.put(`/admin/settings/${key}`, { value, description }),
+};
+
+// --- Certificate Download (Phase 18) ---
+export const certificateAPI = {
+  download: (enrollmentId) =>
+    api.get(`/enrollments/${enrollmentId}/certificate`, { responseType: 'blob' }),
+};
+
+// --- Admin Reports (Phase 19) ---
+export const adminReportAPI = {
+  enrollments: (params) => api.get('/enrollments/admin/report', { params }),
+  enrollmentsCsv: (params) =>
+    api.get('/enrollments/admin/report', { params: { ...params, exportCsv: true }, responseType: 'blob' }),
+};
+

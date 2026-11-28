@@ -3,7 +3,9 @@ package soa.paymentservice.service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -260,6 +262,28 @@ public class PurchaseService {
             throw new AccessDeniedException("Students can only view their own purchases");
         }
         return convertToResponse(purchase);
+    }
+
+    public Map<String, Object> getRevenueByCourses(List<Long> courseIds) {
+        Map<String, Object> result = new HashMap<>();
+        if (courseIds == null || courseIds.isEmpty()) {
+            result.put("totalRevenue", BigDecimal.ZERO);
+            result.put("verifiedPurchases", 0);
+            result.put("revenueByCourse", Map.of());
+            return result;
+        }
+        List<Purchase> verified = purchaseRepository.findByCourseIdInAndStatus(courseIds, "SUCCESS");
+        BigDecimal totalRevenue = BigDecimal.ZERO;
+        Map<Long, BigDecimal> byCourse = new HashMap<>();
+        for (Purchase p : verified) {
+            BigDecimal amt = p.getTotalAmount() != null ? p.getTotalAmount() : BigDecimal.ZERO;
+            totalRevenue = totalRevenue.add(amt);
+            byCourse.merge(p.getCourseId(), amt, BigDecimal::add);
+        }
+        result.put("totalRevenue", totalRevenue);
+        result.put("verifiedPurchases", verified.size());
+        result.put("revenueByCourse", byCourse);
+        return result;
     }
 
     private String resolveCurrentUser() {
