@@ -1,6 +1,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ProtectedRoute from '../components/ProtectedRoute';
+import HomePage from '../pages/HomePage';
+import PublicCourseCatalogPage from '../pages/PublicCourseCatalogPage';
+import CartPage from '../pages/CartPage';
 import LoginPage from '../pages/LoginPage';
 import StudentDashboard from '../pages/StudentDashboard';
 import CourseCatalogPage from '../pages/CourseCatalogPage';
@@ -21,29 +24,28 @@ function RootRedirect() {
   return <Navigate to="/dashboard" replace />;
 }
 
+function CoursesRoute() {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <CourseCatalogPage /> : <PublicCourseCatalogPage />;
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<RootRedirect />} />
+      <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<LoginPage initialMode="login" />} />
       <Route path="/register/student" element={<LoginPage initialMode="register-student" />} />
       <Route path="/register/instructor" element={<LoginPage initialMode="register-instructor" />} />
       <Route path="/verify-otp" element={<LoginPage initialMode="verify-otp" />} />
       <Route path="/access-denied" element={<AccessDeniedPage />} />
+      <Route path="/courses" element={<CoursesRoute />} />
+      <Route path="/cart" element={<CartPage />} />
 
       <Route
         path="/dashboard"
         element={
           <ProtectedRoute allowedRoles={['STUDENT']}>
             <StudentDashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/courses"
-        element={
-          <ProtectedRoute allowedRoles={['STUDENT', 'INSTRUCTOR', 'ADMIN']}>
-            <CourseCatalogPage />
           </ProtectedRoute>
         }
       />

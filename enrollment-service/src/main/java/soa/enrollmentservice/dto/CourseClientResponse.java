@@ -1,5 +1,6 @@
 package soa.enrollmentservice.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public class CourseClientResponse {
@@ -12,6 +13,10 @@ public class CourseClientResponse {
     private int availableSeats;
     private String status;
     private LocalDateTime enrollmentDeadline;
+    private BigDecimal price;
+    private String category;
+    private String thumbnail;
+    private String approvalStatus;
 
     public Long getId() {
         return id;
@@ -75,5 +80,37 @@ public class CourseClientResponse {
 
     public void setEnrollmentDeadline(LocalDateTime enrollmentDeadline) {
         this.enrollmentDeadline = enrollmentDeadline;
+    }
+
+    public BigDecimal getPrice() {
+        return price == null ? BigDecimal.ZERO : price;
+    }
+
+    public void setPrice(BigDecimal price) {
+        this.price = price;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
+    public String getThumbnail() {
+        return thumbnail;
+    }
+
+    public void setThumbnail(String thumbnail) {
+        this.thumbnail = thumbnail;
+    }
+
+    public String getApprovalStatus() {
+        return approvalStatus;
+    }
+
+    public void setApprovalStatus(String approvalStatus) {
+        this.approvalStatus = approvalStatus;
     }
 }

@@ -26,6 +26,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Value("${jwt.secret:AcademiaXSecretKeyForJWTAuthentication2026}")
     private String secret;
 
+    @Value("${internal.service.secret:AcademiaXInternalGatewaySecret2026}")
+    private String internalSecret;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
@@ -99,7 +102,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 response.getWriter().write("{\"error\":\"UNAUTHORIZED\",\"message\":\"Invalid or expired JWT token\"}");
                 return;
             }
-        } else if (gatewayUserId != null && !gatewayUserId.isBlank()) {
+        } else if (gatewayUserId != null && !gatewayUserId.isBlank()
+                && internalSecret != null && internalSecret.equals(request.getHeader("X-Internal-Secret"))) {
             String role = gatewayUserRole != null ? gatewayUserRole.trim().toUpperCase() : null;
             if (role != null && role.startsWith("ROLE_")) {
                 role = role.substring(5);
@@ -110,6 +114,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(gatewayUserId, null, authorities);
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } else if (internalSecret != null && internalSecret.equals(request.getHeader("X-Internal-Secret"))) {
+            List<SimpleGrantedAuthority> authorities = List.of(
+                    new SimpleGrantedAuthority("ROLE_INTERNAL_SERVICE"),
+                    new SimpleGrantedAuthority("INTERNAL_SERVICE"));
+            UsernamePasswordAuthenticationToken authentication =
+                    new UsernamePasswordAuthenticationToken("internal-service", null, authorities);
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
 

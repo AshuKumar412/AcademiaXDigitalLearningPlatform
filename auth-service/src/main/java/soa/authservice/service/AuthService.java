@@ -5,15 +5,24 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
 
 import soa.authservice.dto.InstructorRegisterRequest;
 import soa.authservice.dto.LoginRequest;
@@ -37,13 +46,21 @@ import soa.authservice.security.JwtService;
 @Service
 public class AuthService {
 
-    private static final int OTP_EXPIRY_MINUTES = 5;
+    private static final int OTP_EXPIRY_MINUTES = 10;
     private static final int RESEND_COOLDOWN_SECONDS = 60;
     private static final int MAX_OTP_ATTEMPTS = 5;
     private static final String PURPOSE_REGISTRATION = "REGISTRATION";
     private static final Pattern EMAIL_PATTERN =
             Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+
+    @Value("${user.service.url:http://localhost:8082}")
+    private String userServiceUrl = "http://localhost:8082";
+
+    @Value("${internal.service.secret:AcademiaXInternalGatewaySecret2026}")
+    private String internalSecret = "AcademiaXInternalGatewaySecret2026";
 
     private final AuthUserRepository authUserRepository;
     private final PasswordEncoder passwordEncoder;
@@ -293,6 +310,10 @@ public class AuthService {
         }
         authUserRepository.save(user);
 
+        if ("ACTIVE".equalsIgnoreCase(user.getAccountStatus())) {
+            provisionUserProfile(user);
+        }
+
         RegisterResponse response = new RegisterResponse();
         response.setSuccess(true);
         response.setUserId(user.getUsername());
@@ -378,14 +399,21 @@ public class AuthService {
             throw new AccountStatusException(
                     "Your instructor account is verified and awaiting administrator approval.");
         }
+        if ("SUSPENDED".equals(status)) {
+            throw new AccountStatusException("Account is suspended. Please contact an administrator.");
+        }
         if ("REJECTED".equals(status) || !user.isEnabled()) {
             throw new AccountStatusException("Account is not active. Please contact an administrator.");
         }
 
         String token = jwtService.generateToken(
+                user.getId(),
                 user.getUsername(),
                 user.getRole()
         );
+        if (token == null) {
+            token = jwtService.generateToken(user.getUsername(), user.getRole());
+        }
 
         LoginResponse response = new LoginResponse();
         response.setToken(token);
@@ -414,11 +442,70 @@ public class AuthService {
         }
         user.setEnabled(true);
         user.setAccountStatus("ACTIVE");
-        return toPendingInstructorResponse(authUserRepository.save(user));
+        AuthUser saved = authUserRepository.save(user);
+        provisionUserProfile(saved);
+        return toPendingInstructorResponse(saved);
+    }
+
+    private void provisionUserProfile(AuthUser user) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", user.getFullName() != null ? user.getFullName() : user.getUsername());
+        body.put("email", user.getEmail() != null ? user.getEmail() : user.getUsername());
+        body.put("role", user.getRole());
+        body.put("department", user.getDepartment());
+        body.put("studentId", user.getStudentId());
+        body.put("instructorId", user.getInstructorId());
+
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(3000);
+        requestFactory.setReadTimeout(5000);
+        RestClient client = RestClient.builder().requestFactory(requestFactory).build();
+
+        Exception lastError = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                client.post()
+                        .uri(userServiceUrl + "/users/internal/provision")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Internal-Secret", internalSecret)
+                        .body(body)
+                        .retrieve()
+                        .toBodilessEntity();
+                user.setProfileProvisioned(true);
+                authUserRepository.save(user);
+                return;
+            } catch (Exception ex) {
+                lastError = ex;
+                log.warn("Profile provisioning attempt {}/3 failed for {}: {}",
+                        attempt, user.getUsername(), ex.getMessage());
+            }
+        }
+        // Mark for outbox/scheduled repair — do not silently claim success
+        user.setProfileProvisioned(false);
+        authUserRepository.save(user);
+        log.error("Profile provisioning failed after 3 attempts for {} (marked for repair): {}",
+                user.getUsername(), lastError != null ? lastError.getMessage() : "unknown");
+    }
+
+    @Scheduled(fixedDelay = 60000)
+    @Transactional
+    public void retryPendingProfileProvisioning() {
+        List<AuthUser> pending = authUserRepository.findByAccountStatusAndProfileProvisionedFalse("ACTIVE");
+        for (AuthUser user : pending) {
+            if ("ADMIN".equalsIgnoreCase(user.getRole())) {
+                continue;
+            }
+            provisionUserProfile(user);
+        }
     }
 
     @Transactional
     public PendingInstructorResponse rejectInstructor(Long id) {
+        return rejectInstructor(id, null);
+    }
+
+    @Transactional
+    public PendingInstructorResponse rejectInstructor(Long id, String reason) {
         AuthUser user = authUserRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
         if (!"INSTRUCTOR".equalsIgnoreCase(user.getRole())) {
@@ -426,7 +513,43 @@ public class AuthService {
         }
         user.setEnabled(false);
         user.setAccountStatus("REJECTED");
+        user.setRejectionReason(reason != null && !reason.isBlank() ? reason.trim() : "Rejected by administrator");
         return toPendingInstructorResponse(authUserRepository.save(user));
+    }
+
+    @Transactional
+    public void suspendUser(Long id) {
+        AuthUser user = authUserRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
+        user.setEnabled(false);
+        user.setAccountStatus("SUSPENDED");
+        authUserRepository.save(user);
+    }
+
+    @Transactional
+    public void activateUser(Long id) {
+        AuthUser user = authUserRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
+        user.setEnabled(true);
+        user.setAccountStatus("ACTIVE");
+        authUserRepository.save(user);
+    }
+
+    public boolean isUserActive(String identifier) {
+        if (identifier == null || identifier.isBlank()) {
+            return false;
+        }
+        String normalized = identifier.trim().toLowerCase();
+        Optional<AuthUser> userOpt = authUserRepository.findByUsernameIgnoreCase(normalized);
+        if (userOpt.isEmpty()) {
+            userOpt = authUserRepository.findByEmailIgnoreCase(normalized);
+        }
+        if (userOpt.isEmpty()) {
+            return false;
+        }
+        AuthUser user = userOpt.get();
+        String status = user.getAccountStatus() != null ? user.getAccountStatus().toUpperCase() : "ACTIVE";
+        return user.isEnabled() && "ACTIVE".equals(status);
     }
 
     private void validateRegistrationInputs(String fullName, String email, String password, String confirmPassword) {

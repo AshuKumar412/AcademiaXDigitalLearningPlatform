@@ -2,7 +2,9 @@ package soa.courseservice;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -20,10 +22,13 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import soa.courseservice.client.EnrollmentClient;
 import soa.courseservice.client.UserClient;
+import soa.courseservice.dto.CourseContentResponse;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
 import soa.courseservice.dto.UserResponse;
+import soa.courseservice.exception.CourseNotFoundException;
 import soa.courseservice.model.Course;
 import soa.courseservice.repository.CourseRepository;
 import soa.courseservice.service.CourseService;
@@ -32,13 +37,15 @@ class CourseSecurityAndOwnershipTest {
 
     private CourseRepository courseRepository;
     private UserClient userClient;
+    private EnrollmentClient enrollmentClient;
     private CourseService courseService;
 
     @BeforeEach
     void setUp() {
         courseRepository = mock(CourseRepository.class);
         userClient = mock(UserClient.class);
-        courseService = new CourseService(courseRepository, userClient);
+        enrollmentClient = mock(EnrollmentClient.class);
+        courseService = new CourseService(courseRepository, userClient, enrollmentClient);
     }
 
     @AfterEach
@@ -225,5 +232,114 @@ class CourseSecurityAndOwnershipTest {
         // Name must come from User Service
         assertEquals("Prof. Assigned Verified", response.getInstructor());
         verify(userClient).getUserById("prof_assigned");
+    }
+
+    @Test
+    void testGetCourseById_UnpublishedCoursesReturn404ToPublicAndStudent() {
+        SecurityContextHolder.clearContext();
+
+        for (String status : List.of("DRAFT", "SUBMITTED", "REJECTED")) {
+            Course course = new Course();
+            course.setId(50L);
+            course.setTitle("Hidden Course " + status);
+            course.setInstructorId("prof_rahul");
+            course.setApprovalStatus(status);
+            course.setRejectionReason("Internal admin note");
+            when(courseRepository.findById(50L)).thenReturn(Optional.of(course));
+
+            assertThrows(CourseNotFoundException.class, () -> courseService.getCourseById(50L));
+
+            authenticateAs("student1", "STUDENT");
+            assertThrows(CourseNotFoundException.class, () -> courseService.getCourseById(50L));
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void testGetCourseById_DraftCourseHiddenFromOtherInstructor_VisibleToOwnerAndAdmin() {
+        Course course = new Course();
+        course.setId(51L);
+        course.setTitle("Draft Course");
+        course.setInstructorId("prof_owner");
+        course.setApprovalStatus("REJECTED");
+        course.setRejectionReason("Needs detailed syllabus");
+        when(courseRepository.findById(51L)).thenReturn(Optional.of(course));
+
+        authenticateAs("prof_other", "INSTRUCTOR");
+        assertThrows(CourseNotFoundException.class, () -> courseService.getCourseById(51L));
+
+        authenticateAs("prof_owner", "INSTRUCTOR");
+        CourseResponse ownerView = courseService.getCourseById(51L);
+        assertEquals("Needs detailed syllabus", ownerView.getRejectionReason());
+
+        authenticateAs("admin_user", "ADMIN");
+        CourseResponse adminView = courseService.getCourseById(51L);
+        assertEquals("Needs detailed syllabus", adminView.getRejectionReason());
+    }
+
+    @Test
+    void testGetAllCourses_PublicCallerSeesOnlyPublishedWithoutRejectionReason() {
+        SecurityContextHolder.clearContext();
+
+        Course pub = new Course();
+        pub.setId(1L);
+        pub.setTitle("Published Course");
+        pub.setApprovalStatus("PUBLISHED");
+        pub.setRejectionReason("Old note");
+
+        Course draft = new Course();
+        draft.setId(2L);
+        draft.setTitle("Draft Course");
+        draft.setApprovalStatus("DRAFT");
+
+        Course rejected = new Course();
+        rejected.setId(3L);
+        rejected.setTitle("Rejected Course");
+        rejected.setApprovalStatus("REJECTED");
+
+        when(courseRepository.findAll()).thenReturn(List.of(pub, draft, rejected));
+
+        List<CourseResponse> publicList = courseService.getAllCourses();
+        assertEquals(1, publicList.size());
+        assertEquals("Published Course", publicList.get(0).getTitle());
+        assertNull(publicList.get(0).getRejectionReason());
+    }
+
+    @Test
+    void testProtectedContent_RequiresEnrollmentOrOwnerOrAdmin() {
+        Course course = new Course();
+        course.setId(77L);
+        course.setTitle("Protected Course");
+        course.setInstructor("Prof. Owner");
+        course.setInstructorId("prof_owner");
+        course.setApprovalStatus("PUBLISHED");
+        course.setSyllabus("Week 1: Security\nWeek 2: Microservices");
+        course.setDuration("4 weeks");
+        when(courseRepository.findById(77L)).thenReturn(Optional.of(course));
+
+        // Unenrolled student -> 403 AccessDeniedException
+        authenticateAs("student_unenrolled", "STUDENT");
+        when(enrollmentClient.hasEnrolledAccess(77L, "student_unenrolled")).thenReturn(false);
+        assertThrows(AccessDeniedException.class, () -> courseService.getProtectedCourseContent(77L));
+
+        // Enrolled student -> access granted
+        authenticateAs("student_enrolled", "STUDENT");
+        when(enrollmentClient.hasEnrolledAccess(77L, "student_enrolled")).thenReturn(true);
+        CourseContentResponse studentContent = courseService.getProtectedCourseContent(77L);
+        assertTrue(studentContent.isAccessGranted());
+        assertEquals("ENROLLED_STUDENT", studentContent.getAccessRole());
+        assertEquals("Week 1: Security\nWeek 2: Microservices", studentContent.getSyllabus());
+
+        // Owning instructor -> access granted
+        authenticateAs("prof_owner", "INSTRUCTOR");
+        CourseContentResponse ownerContent = courseService.getProtectedCourseContent(77L);
+        assertTrue(ownerContent.isAccessGranted());
+        assertEquals("INSTRUCTOR", ownerContent.getAccessRole());
+
+        // Admin -> access granted
+        authenticateAs("admin_user", "ADMIN");
+        CourseContentResponse adminContent = courseService.getProtectedCourseContent(77L);
+        assertTrue(adminContent.isAccessGranted());
+        assertEquals("ADMIN", adminContent.getAccessRole());
     }
 }

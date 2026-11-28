@@ -78,9 +78,14 @@ export const courseAPI = {
   search: (params) => api.get('/courses/search', { params }),
   getCategories: () => api.get('/courses/categories'),
   getById: (id) => api.get(`/courses/${id}`),
+  getContent: (id) => api.get(`/courses/${id}/content`),
   getByInstructor: (instructorId) => api.get(`/courses/by-instructor/${instructorId}`),
+  getPendingApproval: () => api.get('/courses/pending-approval'),
   create: (data) => api.post('/courses', data),
   update: (id, data) => api.put(`/courses/${id}`, data),
+  submit: (id) => api.post(`/courses/${id}/submit`),
+  approve: (id) => api.post(`/courses/${id}/approve`),
+  reject: (id, reason) => api.post(`/courses/${id}/reject`, { reason }),
   delete: (id) => api.delete(`/courses/${id}`),
 };
 
@@ -115,4 +120,31 @@ export const paymentAPI = {
   reconcile: (enrollmentId) => api.post(`/payments/reconcile/${enrollmentId}`),
   delete: (id) => api.delete(`/payments/${id}`),
   downloadReceipt: (id) => api.get(`/payments/${id}/receipt`, { responseType: 'blob' }),
+};
+
+// --- Shopping Cart ---
+export const cartAPI = {
+  get: () => api.get('/cart'),
+  addItem: (courseId) => api.post('/cart/items', { courseId }),
+  removeItem: (courseId) => api.delete(`/cart/items/${courseId}`),
+  clear: () => api.delete('/cart'),
+  merge: (courseIds) => api.post('/cart/merge', { courseIds }),
+};
+
+// --- Waitlist ---
+export const waitlistAPI = {
+  getMyPosition: (courseId) => api.get(`/waitlist/${courseId}/position`),
+  getCourseWaitlist: (courseId) => api.get(`/waitlist/${courseId}`),
+};
+
+// --- Purchases & Manual UPI Verification ---
+export const purchaseAPI = {
+  create: (data) => api.post('/purchases', data),
+  getMyPurchases: () => api.get('/purchases/my'),
+  getById: (id) => api.get(`/purchases/${id}`),
+  submitProof: (id, data) => api.put(`/purchases/${id}/proof`, data),
+  getPendingVerification: () => api.get('/payments/admin/pending-verification'),
+  verify: (id) => api.post(`/purchases/${id}/verify`),
+  reject: (id, reason) => api.post(`/purchases/${id}/reject`, { reason }),
+  refund: (id, reason) => api.post(`/purchases/${id}/refund`, { reason }),
 };

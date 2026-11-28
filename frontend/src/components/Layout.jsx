@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { notificationAPI } from '../services/api';
 import AcademiaXLogo from './AcademiaXLogo';
 import {
@@ -17,10 +18,12 @@ import {
   ChevronRight,
   Bell,
   CheckCheck,
+  ShoppingCart,
 } from 'lucide-react';
 
 export default function Layout({ children, title, subtitle }) {
   const { user, profile, role, logout } = useAuth();
+  const { cart } = useCart();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -72,6 +75,7 @@ export default function Layout({ children, title, subtitle }) {
     navItems.push(
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/courses', label: 'Course Explorer', icon: BookOpen },
+      { to: '/cart', label: cart.itemCount > 0 ? `Cart (${cart.itemCount})` : 'Cart', icon: ShoppingCart },
       { to: '/enrollments', label: 'My Enrollments', icon: ClipboardList },
       { to: '/payments', label: 'Payment History', icon: CreditCard }
     );

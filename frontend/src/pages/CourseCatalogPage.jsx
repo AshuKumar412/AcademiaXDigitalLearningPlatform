@@ -151,9 +151,7 @@ export default function CourseCatalogPage() {
 
     setEnrollingId(course.id);
     try {
-      const studentId = profile?.studentId || profile?.userId || user?.username;
       const res = await enrollmentAPI.create({
-        studentId,
         courseId: course.id,
         autoPay: false,
       });

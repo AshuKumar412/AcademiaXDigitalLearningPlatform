@@ -1,5 +1,6 @@
 package soa.courseservice.model;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
@@ -32,6 +33,28 @@ public class Course {
     private LocalDateTime enrollmentDeadline;
 
     private String category;
+
+    @Column(precision = 10, scale = 2, nullable = false, columnDefinition = "numeric(10,2) default 0")
+    private BigDecimal price = BigDecimal.ZERO;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    private String thumbnail;
+
+    @Column(name = "approval_status", nullable = false, columnDefinition = "varchar(32) default 'PUBLISHED'")
+    private String approvalStatus = "PUBLISHED"; // DRAFT, SUBMITTED, PUBLISHED, REJECTED
+
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "featured_flag", nullable = false, columnDefinition = "boolean default false")
+    private boolean featuredFlag = false;
+
+    @Column(columnDefinition = "TEXT")
+    private String syllabus;
+
+    private String duration;
 
     public Long getId() { 
         return id; 
@@ -94,5 +117,61 @@ public class Course {
     }
     public void setCategory(String category) {
         this.category = category;
+    }
+
+    public java.math.BigDecimal getPrice() {
+        return price == null ? java.math.BigDecimal.ZERO : price;
+    }
+    public void setPrice(java.math.BigDecimal price) {
+        this.price = price == null ? java.math.BigDecimal.ZERO : price;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public String getThumbnail() {
+        return thumbnail;
+    }
+    public void setThumbnail(String thumbnail) {
+        this.thumbnail = thumbnail;
+    }
+
+    public String getApprovalStatus() {
+        return approvalStatus == null ? "PUBLISHED" : approvalStatus;
+    }
+    public void setApprovalStatus(String approvalStatus) {
+        this.approvalStatus = approvalStatus;
+    }
+
+    public String getRejectionReason() {
+        return rejectionReason;
+    }
+    public void setRejectionReason(String rejectionReason) {
+        this.rejectionReason = rejectionReason;
+    }
+
+    public boolean isFeaturedFlag() {
+        return featuredFlag;
+    }
+    public void setFeaturedFlag(boolean featuredFlag) {
+        this.featuredFlag = featuredFlag;
+    }
+
+    public String getSyllabus() {
+        return syllabus;
+    }
+    public void setSyllabus(String syllabus) {
+        this.syllabus = syllabus;
+    }
+
+    public String getDuration() {
+        return duration;
+    }
+    public void setDuration(String duration) {
+        this.duration = duration;
     }
 }

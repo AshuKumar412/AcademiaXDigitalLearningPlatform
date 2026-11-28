@@ -27,10 +27,15 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/**").permitAll()
+                        .requestMatchers("/actuator/**", "/error").permitAll()
                         // Inter-service seat reservation / release for Saga
                         .requestMatchers(HttpMethod.POST, "/courses/*/reserve-seat", "/courses/*/release-seat").authenticated()
-                        // Anyone authenticated can browse courses
+                        // Admin course approval queue & audit endpoints
+                        .requestMatchers(HttpMethod.GET, "/courses/pending-approval", "/courses/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/courses/*/approve", "/courses/*/reject").hasRole("ADMIN")
+                        // Public course catalogue — no authentication required for browsing
+                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}").permitAll()
+                        // Instructor-specific listing requires auth
                         .requestMatchers(HttpMethod.GET, "/courses/**").authenticated()
                         // Course creation, update, deletion requires INSTRUCTOR or ADMIN role
                         .requestMatchers(HttpMethod.POST, "/courses/**").hasAnyRole("INSTRUCTOR", "ADMIN")

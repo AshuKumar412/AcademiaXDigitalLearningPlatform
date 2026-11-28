@@ -17,17 +17,21 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
 
     List<Course> findByInstructorId(String instructorId);
 
+    List<Course> findByApprovalStatusOrderByIdDesc(String approvalStatus);
+
     @Query("SELECT c FROM Course c WHERE " +
            "(:q IS NULL OR LOWER(c.title) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) " +
            "OR LOWER(c.instructor) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%'))) " +
            "AND (:instructor IS NULL OR LOWER(c.instructor) = LOWER(CAST(:instructor AS string)) OR LOWER(c.instructorId) = LOWER(CAST(:instructor AS string))) " +
            "AND (:category IS NULL OR LOWER(c.category) = LOWER(CAST(:category AS string))) " +
-           "AND (:availableOnly = false OR (c.status = 'OPEN' AND c.enrolledCount < c.capacity))")
+           "AND (:availableOnly = false OR (c.status = 'OPEN' AND c.enrolledCount < c.capacity)) " +
+           "AND (:publishedOnly = false OR c.approvalStatus = 'PUBLISHED')")
     Page<Course> searchCourses(
             @Param("q") String q,
             @Param("instructor") String instructor,
             @Param("category") String category,
             @Param("availableOnly") boolean availableOnly,
+            @Param("publishedOnly") boolean publishedOnly,
             Pageable pageable);
 
     @Query("SELECT DISTINCT c.category FROM Course c WHERE c.category IS NOT NULL AND TRIM(c.category) <> '' ORDER BY c.category ASC")

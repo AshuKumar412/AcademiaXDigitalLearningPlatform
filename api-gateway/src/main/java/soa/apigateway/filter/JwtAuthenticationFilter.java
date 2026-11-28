@@ -31,6 +31,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Value("${jwt.secret}")
     private String secret;
 
+    @Value("${internal.service.secret:AcademiaXInternalGatewaySecret2026}")
+    private String internalSecret = "AcademiaXInternalGatewaySecret2026";
+
     @PostConstruct
     public void validateSecret() {
         if (secret == null || secret.trim().isEmpty() || secret.length() < 32) {
@@ -45,9 +48,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain)
             throws ServletException, IOException {
 
-        // Public endpoints must bypass JWT inspection regardless of Authorization header presence/validity
+        // Always strip client-supplied identity/internal headers, even on public endpoints
         if (isPublicEndpoint(request)) {
-            filterChain.doFilter(request, response);
+            HeaderModifierRequestWrapper sanitizedPublicRequest = new HeaderModifierRequestWrapper(request);
+            sanitizedPublicRequest.addHeader("X-Internal-Secret", internalSecret);
+            filterChain.doFilter(sanitizedPublicRequest, response);
             return;
         }
 
@@ -118,6 +123,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (role != null) {
                 wrappedRequest.addHeader("X-User-Role", role);
             }
+            wrappedRequest.addHeader("X-Internal-Secret", internalSecret);
             wrappedRequest.addHeader(HttpHeaders.AUTHORIZATION, authorizationHeader);
 
             filterChain.doFilter(wrappedRequest, response);
@@ -147,12 +153,33 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String normalizedPath = path.toLowerCase();
+        // Admin auth endpoints always require a valid JWT
         if (normalizedPath.startsWith("/auth/admin")) {
             return false;
         }
-        return normalizedPath.equals("/auth") || normalizedPath.startsWith("/auth/")
-                || normalizedPath.equals("/actuator/health") || normalizedPath.startsWith("/actuator/health/")
-                || normalizedPath.equals("/gateway") || normalizedPath.startsWith("/gateway/");
+        // Auth service endpoints (login, register, OTP verify, etc.)
+        if (normalizedPath.equals("/auth") || normalizedPath.startsWith("/auth/")) {
+            return true;
+        }
+        // Actuator health check
+        if (normalizedPath.equals("/actuator/health") || normalizedPath.startsWith("/actuator/health/")) {
+            return true;
+        }
+        // Gateway metadata
+        if (normalizedPath.equals("/gateway") || normalizedPath.startsWith("/gateway/")) {
+            return true;
+        }
+        // Public course catalogue (GET only) — unauthenticated visitors can browse
+        String method = request.getMethod();
+        if ("GET".equalsIgnoreCase(method)) {
+            if (normalizedPath.equals("/courses")
+                    || normalizedPath.startsWith("/courses/search")
+                    || normalizedPath.startsWith("/courses/categories")
+                    || normalizedPath.matches("/courses/[0-9]+")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Custom wrapper that sanitizes external identity headers and injects trusted gateway headers
@@ -172,8 +199,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (customHeaders.containsKey(name)) {
                 return customHeaders.get(name);
             }
-            // Strip client-supplied forged identity headers
-            if ("X-User-Id".equalsIgnoreCase(name) || "X-User-Role".equalsIgnoreCase(name)) {
+            // Strip client-supplied forged identity or internal secret headers
+            if (isProtectedInternalHeader(name)) {
                 return null;
             }
             return super.getHeader(name);
@@ -185,7 +212,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Enumeration<String> originalNames = super.getHeaderNames();
             while (originalNames != null && originalNames.hasMoreElements()) {
                 String name = originalNames.nextElement();
-                if (!"X-User-Id".equalsIgnoreCase(name) && !"X-User-Role".equalsIgnoreCase(name)) {
+                if (!isProtectedInternalHeader(name)) {
                     names.add(name);
                 }
             }
@@ -198,10 +225,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (customHeaders.containsKey(name)) {
                 return Collections.enumeration(List.of(customHeaders.get(name)));
             }
-            if ("X-User-Id".equalsIgnoreCase(name) || "X-User-Role".equalsIgnoreCase(name)) {
+            if (isProtectedInternalHeader(name)) {
                 return Collections.emptyEnumeration();
             }
             return super.getHeaders(name);
+        }
+
+        private boolean isProtectedInternalHeader(String name) {
+            return "X-User-Id".equalsIgnoreCase(name)
+                    || "X-User-Role".equalsIgnoreCase(name)
+                    || "X-Internal-Secret".equalsIgnoreCase(name);
         }
     }
 }

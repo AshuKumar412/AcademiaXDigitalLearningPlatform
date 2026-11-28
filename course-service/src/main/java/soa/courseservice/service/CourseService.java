@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -16,7 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import feign.FeignException;
+import soa.courseservice.client.EnrollmentClient;
 import soa.courseservice.client.UserClient;
+import soa.courseservice.dto.CourseContentResponse;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
 import soa.courseservice.dto.CourseSearchResponse;
@@ -32,10 +35,17 @@ public class CourseService {
 
     private final CourseRepository courseRepository;
     private final UserClient userClient;
+    private final EnrollmentClient enrollmentClient;
 
     public CourseService(CourseRepository courseRepository, UserClient userClient) {
+        this(courseRepository, userClient, null);
+    }
+
+    @Autowired
+    public CourseService(CourseRepository courseRepository, UserClient userClient, EnrollmentClient enrollmentClient) {
         this.courseRepository = courseRepository;
         this.userClient = userClient;
+        this.enrollmentClient = enrollmentClient;
     }
 
     // CREATE - validates instructor exists via User Service and has INSTRUCTOR role
@@ -69,6 +79,24 @@ public class CourseService {
         course.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "OPEN");
         course.setEnrollmentDeadline(request.getEnrollmentDeadline());
         course.setCategory(request.getCategory() != null && !request.getCategory().isBlank() ? request.getCategory().trim() : null);
+        if (request.getPrice() != null) {
+            course.setPrice(request.getPrice());
+        }
+        course.setDescription(request.getDescription());
+        course.setThumbnail(request.getThumbnail());
+        course.setSyllabus(request.getSyllabus());
+        course.setDuration(request.getDuration());
+        if (request.getFeaturedFlag() != null && isCurrentUserAdmin()) {
+            course.setFeaturedFlag(request.getFeaturedFlag());
+        }
+        // Instructor-created courses start as DRAFT (or SUBMITTED if requested); Admin-created courses are PUBLISHED
+        if (isCurrentUserInstructor() && !isCurrentUserAdmin()) {
+            String reqApproval = request.getApprovalStatus() != null ? request.getApprovalStatus().trim().toUpperCase() : "DRAFT";
+            course.setApprovalStatus("SUBMITTED".equals(reqApproval) ? "SUBMITTED" : "DRAFT");
+        } else {
+            String reqApproval = request.getApprovalStatus() != null ? request.getApprovalStatus().trim().toUpperCase() : "PUBLISHED";
+            course.setApprovalStatus(reqApproval);
+        }
         course.setEnrolledCount(0);
 
         Course savedCourse = courseRepository.save(course);
@@ -119,9 +147,11 @@ public class CourseService {
         return user;
     }
 
-    // READ ALL
+    // READ ALL (public/student see only PUBLISHED; ADMIN/INSTRUCTOR see all)
     public List<CourseResponse> getAllCourses() {
+        boolean publishedOnly = !isCurrentUserAdmin() && !isCurrentUserInstructor();
         return courseRepository.findAll().stream()
+                .filter(c -> !publishedOnly || "PUBLISHED".equalsIgnoreCase(c.getApprovalStatus()))
                 .map(this::convertToResponse)
                 .toList();
     }
@@ -156,8 +186,9 @@ public class CourseService {
         String normalizedCategory = (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category))
                 ? category.trim() : null;
 
+        boolean publishedOnly = !isCurrentUserAdmin() && !isCurrentUserInstructor();
         Page<Course> result = courseRepository.searchCourses(
-                normalizedQ, normalizedInstructor, normalizedCategory, availableOnly, pageable);
+                normalizedQ, normalizedInstructor, normalizedCategory, availableOnly, publishedOnly, pageable);
 
         List<CourseResponse> content = result.getContent().stream()
                 .map(this::convertToResponse)
@@ -175,11 +206,91 @@ public class CourseService {
         return courseRepository.findDistinctCategories();
     }
 
-    // READ BY ID
+    // READ BY ID — non-PUBLISHED courses return 404 to public/students and non-owning instructors
     public CourseResponse getCourseById(Long id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new CourseNotFoundException("Course not found with id: " + id));
+        if (!"PUBLISHED".equalsIgnoreCase(course.getApprovalStatus()) && !canViewUnpublishedCourse(course)) {
+            throw new CourseNotFoundException("Course not found with id: " + id);
+        }
         return convertToResponse(course);
+    }
+
+    private boolean canViewUnpublishedCourse(Course course) {
+        if (isCurrentUserAdmin()) {
+            return true;
+        }
+        if (isCurrentUserInstructor()) {
+            return isCourseOwnedByCurrentUser(course);
+        }
+        return false;
+    }
+
+    // PROTECTED COURSE CONTENT ACCESS (Phase 11)
+    public CourseContentResponse getProtectedCourseContent(Long id) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new CourseNotFoundException("Course not found with id: " + id));
+
+        String currentUser = getCurrentUser();
+        if (currentUser == null || currentUser.isBlank()) {
+            throw new AccessDeniedException("Authentication is required to access course content");
+        }
+
+        String accessRole;
+        if (isCurrentUserAdmin()) {
+            accessRole = "ADMIN";
+        } else if (isCurrentUserInstructor() && isCourseOwnedByCurrentUser(course)) {
+            accessRole = "INSTRUCTOR";
+        } else {
+            if (!"PUBLISHED".equalsIgnoreCase(course.getApprovalStatus())) {
+                throw new CourseNotFoundException("Course not found with id: " + id);
+            }
+            Boolean enrolled = false;
+            if (enrollmentClient != null) {
+                try {
+                    enrolled = enrollmentClient.hasEnrolledAccess(id, currentUser);
+                } catch (Exception e) {
+                    throw new AccessDeniedException("Unable to verify enrollment for course " + id);
+                }
+            }
+            if (!Boolean.TRUE.equals(enrolled)) {
+                throw new AccessDeniedException("You must be enrolled in this course to access protected content");
+            }
+            accessRole = "ENROLLED_STUDENT";
+        }
+
+        CourseContentResponse content = new CourseContentResponse();
+        content.setCourseId(course.getId());
+        content.setTitle(course.getTitle());
+        content.setInstructor(course.getInstructor());
+        content.setDuration(course.getDuration());
+        content.setSyllabus(course.getSyllabus());
+        content.setDescription(course.getDescription());
+        content.setAccessGranted(true);
+        content.setAccessRole(accessRole);
+        return content;
+    }
+
+    private boolean isCourseOwnedByCurrentUser(Course course) {
+        String currentUser = getCurrentUser();
+        if (currentUser == null || course.getInstructorId() == null) {
+            return false;
+        }
+        if (course.getInstructorId().equalsIgnoreCase(currentUser)) {
+            return true;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getDetails() instanceof io.jsonwebtoken.Claims claims) {
+            String claimUserId = claims.get("userId", String.class);
+            Object claimId = claims.get("id");
+            if (claimUserId != null && course.getInstructorId().equalsIgnoreCase(claimUserId)) {
+                return true;
+            }
+            if (claimId != null && course.getInstructorId().equalsIgnoreCase(String.valueOf(claimId))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // READ BY INSTRUCTOR ID
@@ -276,8 +387,86 @@ public class CourseService {
         if (request.getCategory() != null) {
             course.setCategory(request.getCategory().isBlank() ? null : request.getCategory().trim());
         }
+        if (request.getPrice() != null) {
+            course.setPrice(request.getPrice());
+        }
+        if (request.getDescription() != null) {
+            course.setDescription(request.getDescription().isBlank() ? null : request.getDescription().trim());
+        }
+        if (request.getThumbnail() != null) {
+            course.setThumbnail(request.getThumbnail().isBlank() ? null : request.getThumbnail().trim());
+        }
+        if (request.getSyllabus() != null) {
+            course.setSyllabus(request.getSyllabus().isBlank() ? null : request.getSyllabus().trim());
+        }
+        if (request.getDuration() != null) {
+            course.setDuration(request.getDuration().isBlank() ? null : request.getDuration().trim());
+        }
+        if (request.getFeaturedFlag() != null && isCurrentUserAdmin()) {
+            course.setFeaturedFlag(request.getFeaturedFlag());
+        }
 
         return convertToResponse(courseRepository.save(course));
+    }
+
+    public List<CourseResponse> getPendingApprovalCourses() {
+        return courseRepository.findByApprovalStatusOrderByIdDesc("SUBMITTED").stream()
+                .map(this::convertToResponse)
+                .toList();
+    }
+
+    public List<CourseResponse> getZeroPriceAuditReport() {
+        return courseRepository.findAll().stream()
+                .filter(c -> c.getPrice() == null || c.getPrice().compareTo(java.math.BigDecimal.ZERO) == 0)
+                .map(this::convertToResponse)
+                .toList();
+    }
+
+    public CourseResponse submitForReview(Long id) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new CourseNotFoundException("Course not found with id: " + id));
+        if (!isCurrentUserAdmin() && isCurrentUserInstructor()) {
+            verifyInstructorOwnership(course, "Instructors can only submit their own courses");
+        }
+        course.setApprovalStatus("SUBMITTED");
+        course.setRejectionReason(null);
+        return convertToResponse(courseRepository.save(course));
+    }
+
+    public CourseResponse approveCourse(Long id) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new CourseNotFoundException("Course not found with id: " + id));
+        course.setApprovalStatus("PUBLISHED");
+        course.setRejectionReason(null);
+        return convertToResponse(courseRepository.save(course));
+    }
+
+    public CourseResponse rejectCourse(Long id, String reason) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new CourseNotFoundException("Course not found with id: " + id));
+        course.setApprovalStatus("REJECTED");
+        course.setRejectionReason(reason != null && !reason.isBlank() ? reason.trim() : "Rejected by administrator");
+        return convertToResponse(courseRepository.save(course));
+    }
+
+    private void verifyInstructorOwnership(Course course, String message) {
+        String currentUser = getCurrentUser();
+        if (currentUser != null && course.getInstructorId() != null && !course.getInstructorId().equalsIgnoreCase(currentUser)) {
+            boolean isOwn = false;
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getDetails() instanceof io.jsonwebtoken.Claims claims) {
+                String claimUserId = claims.get("userId", String.class);
+                Object claimId = claims.get("id");
+                if (claimUserId != null && course.getInstructorId().equalsIgnoreCase(claimUserId)) {
+                    isOwn = true;
+                } else if (claimId != null && course.getInstructorId().equalsIgnoreCase(String.valueOf(claimId))) {
+                    isOwn = true;
+                }
+            }
+            if (!isOwn) {
+                throw new AccessDeniedException(message);
+            }
+        }
     }
 
     // DELETE - enforces instructor ownership (ADMIN can delete any course)
@@ -359,6 +548,28 @@ public class CourseService {
         response.setStatus(course.getStatus() != null ? course.getStatus() : "OPEN");
         response.setEnrollmentDeadline(course.getEnrollmentDeadline());
         response.setCategory(course.getCategory());
+        response.setPrice(course.getPrice());
+        response.setDescription(course.getDescription());
+        response.setThumbnail(course.getThumbnail());
+        response.setApprovalStatus(course.getApprovalStatus());
+        // Only expose rejectionReason to ADMIN or owning INSTRUCTOR
+        if (canViewUnpublishedCourse(course)) {
+            response.setRejectionReason(course.getRejectionReason());
+        } else {
+            response.setRejectionReason(null);
+        }
+        response.setFeaturedFlag(course.isFeaturedFlag());
+        response.setSyllabus(course.getSyllabus());
+        response.setDuration(course.getDuration());
+        // Compute availability label
+        int available = Math.max(0, course.getCapacity() - course.getEnrolledCount());
+        if (available == 0) {
+            response.setAvailability("FULL");
+        } else if (available <= 5) {
+            response.setAvailability("FEW_SEATS_LEFT");
+        } else {
+            response.setAvailability("AVAILABLE");
+        }
         return response;
     }
 }

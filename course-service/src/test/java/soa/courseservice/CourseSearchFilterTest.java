@@ -4,6 +4,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
@@ -47,7 +48,7 @@ class CourseSearchFilterTest {
     @Test
     void searchByTitle_caseInsensitive_returnsMatchingCourses() {
         Course c = sampleCourse(1L, "Distributed Systems", "Dr. Amit Sharma", "Computer Science", 30, 5);
-        when(courseRepository.searchCourses(eq("distributed"), eq(null), eq(null), eq(false), any(Pageable.class)))
+        when(courseRepository.searchCourses(eq("distributed"), eq(null), eq(null), eq(false), anyBoolean(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(c)));
 
         CourseSearchResponse res = courseService.searchCourses("  distributed ", null, null, false, "title", "asc", 0, 12);
@@ -61,7 +62,7 @@ class CourseSearchFilterTest {
     @Test
     void filterByInstructorAndCategory_returnsFilteredResults() {
         Course c = sampleCourse(2L, "Linear Algebra", "Dr. Rao", "Mathematics", 40, 10);
-        when(courseRepository.searchCourses(eq(null), eq("Dr. Rao"), eq("Mathematics"), eq(true), any(Pageable.class)))
+        when(courseRepository.searchCourses(eq(null), eq("Dr. Rao"), eq("Mathematics"), eq(true), anyBoolean(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(c)));
 
         CourseSearchResponse res = courseService.searchCourses(null, "Dr. Rao", "Mathematics", true, "title", "desc", 0, 10);
@@ -72,7 +73,7 @@ class CourseSearchFilterTest {
 
     @Test
     void emptySearchResult_returnsEmptyPageSafely() {
-        when(courseRepository.searchCourses(eq("nonexistent"), eq(null), eq(null), eq(false), any(Pageable.class)))
+        when(courseRepository.searchCourses(eq("nonexistent"), eq(null), eq(null), eq(false), anyBoolean(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         CourseSearchResponse res = courseService.searchCourses("nonexistent", null, null, false, "title", "asc", 0, 12);

@@ -80,6 +80,21 @@ public class UserService {
         return convertToResponse(savedUser);
     }
 
+    /**
+     * Idempotent provisioning used by auth-service after OTP verification or instructor approval.
+     * Returns existing profile if email already exists instead of throwing a duplicate error.
+     */
+    public UserResponse provisionIdempotent(UserRequest request) {
+        if (request != null && request.getEmail() != null && !request.getEmail().isBlank()) {
+            String normalizedEmail = request.getEmail().trim().toLowerCase();
+            Optional<User> existing = userRepository.findByEmailIgnoreCase(normalizedEmail);
+            if (existing.isPresent()) {
+                return convertToResponse(existing.get());
+            }
+        }
+        return createUser(request);
+    }
+
     // READ ALL (Admin only via SecurityConfig)
     public List<UserResponse> getAllUsers() {
         return userRepository.findAll().stream()

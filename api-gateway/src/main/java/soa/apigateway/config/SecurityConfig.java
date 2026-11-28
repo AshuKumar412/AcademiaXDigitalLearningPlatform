@@ -42,7 +42,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/auth/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/auth/**", "/actuator/**", "/gateway/**", "/gateway").permitAll()
+                        .requestMatchers("/auth/**", "/actuator/**", "/gateway/**", "/gateway", "/error").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/courses", "/courses/search", "/courses/categories", "/courses/{id:[0-9]+}").permitAll()
                         .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex

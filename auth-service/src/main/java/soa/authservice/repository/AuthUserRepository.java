@@ -22,4 +22,6 @@ public interface AuthUserRepository extends JpaRepository<AuthUser, Long> {
     boolean existsByEmailIgnoreCase(String email);
 
     List<AuthUser> findByRoleAndAccountStatusOrderByIdDesc(String role, String accountStatus);
+
+    List<AuthUser> findByAccountStatusAndProfileProvisionedFalse(String accountStatus);
 }

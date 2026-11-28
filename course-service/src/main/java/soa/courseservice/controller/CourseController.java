@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import soa.courseservice.dto.CourseContentResponse;
 import soa.courseservice.dto.CourseRequest;
 import soa.courseservice.dto.CourseResponse;
 import soa.courseservice.dto.CourseSearchResponse;
@@ -60,10 +61,49 @@ public class CourseController {
         return courseService.getCategories();
     }
 
+    // PENDING APPROVAL QUEUE (ADMIN)
+    @GetMapping("/pending-approval")
+    public List<CourseResponse> getPendingApprovalCourses() {
+        return courseService.getPendingApprovalCourses();
+    }
+
+    // ZERO-PRICE MIGRATION AUDIT REPORT (ADMIN)
+    @GetMapping("/admin/zero-price-report")
+    public List<CourseResponse> getZeroPriceAuditReport() {
+        return courseService.getZeroPriceAuditReport();
+    }
+
+    // SUBMIT FOR REVIEW (INSTRUCTOR / ADMIN)
+    @PostMapping("/{id}/submit")
+    public CourseResponse submitForReview(@PathVariable Long id) {
+        return courseService.submitForReview(id);
+    }
+
+    // APPROVE & PUBLISH (ADMIN)
+    @PostMapping("/{id}/approve")
+    public CourseResponse approveCourse(@PathVariable Long id) {
+        return courseService.approveCourse(id);
+    }
+
+    // REJECT COURSE (ADMIN)
+    @PostMapping("/{id}/reject")
+    public CourseResponse rejectCourse(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        return courseService.rejectCourse(id, reason);
+    }
+
     // READ BY ID
     @GetMapping("/{id}")
     public CourseResponse getCourseById(@PathVariable Long id) {
         return courseService.getCourseById(id);
+    }
+
+    // PROTECTED COURSE CONTENT (requires ENROLLED student, owning instructor, or ADMIN)
+    @GetMapping("/{id}/content")
+    public CourseContentResponse getProtectedCourseContent(@PathVariable Long id) {
+        return courseService.getProtectedCourseContent(id);
     }
 
     // READ BY INSTRUCTOR ID

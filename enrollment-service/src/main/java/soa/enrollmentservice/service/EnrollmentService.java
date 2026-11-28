@@ -28,8 +28,11 @@ import soa.enrollmentservice.dto.EnrollmentResponse;
 import soa.enrollmentservice.dto.PaymentClientRequest;
 import soa.enrollmentservice.dto.PaymentClientResponse;
 import soa.enrollmentservice.dto.StudentDashboardResponse;
+import soa.enrollmentservice.dto.UserClientResponse;
+import soa.enrollmentservice.dto.WaitlistResponse;
 import soa.enrollmentservice.exception.EnrollmentNotFoundException;
 import soa.enrollmentservice.model.Enrollment;
+import soa.enrollmentservice.model.WaitlistEntry;
 import soa.enrollmentservice.repository.EnrollmentRepository;
 
 @Service
@@ -42,15 +45,30 @@ public class EnrollmentService {
     private final PaymentClient paymentClient;
     private final UserClient userClient;
     private final NotificationService notificationService;
+    private final WaitlistService waitlistService;
 
     @Value("${tuition.default-amount:500.00}")
-    private BigDecimal defaultTuitionAmount;
+    private BigDecimal defaultTuitionAmount = new BigDecimal("500.00");
+
+    @Value("${spring.profiles.active:}")
+    private String activeProfiles = "";
+
+    @Value("${academiax.enrollment.pending-expiry-minutes:30}")
+    private int pendingPaymentExpiryMinutes = 30;
 
     public EnrollmentService(EnrollmentRepository enrollmentRepository,
                              CourseClient courseClient,
                              PaymentClient paymentClient,
                              UserClient userClient) {
-        this(enrollmentRepository, courseClient, paymentClient, userClient, null);
+        this(enrollmentRepository, courseClient, paymentClient, userClient, null, null);
+    }
+
+    public EnrollmentService(EnrollmentRepository enrollmentRepository,
+                             CourseClient courseClient,
+                             PaymentClient paymentClient,
+                             UserClient userClient,
+                             NotificationService notificationService) {
+        this(enrollmentRepository, courseClient, paymentClient, userClient, notificationService, null);
     }
 
     @Autowired
@@ -58,12 +76,14 @@ public class EnrollmentService {
                              CourseClient courseClient,
                              PaymentClient paymentClient,
                              UserClient userClient,
-                             NotificationService notificationService) {
+                             NotificationService notificationService,
+                             WaitlistService waitlistService) {
         this.enrollmentRepository = enrollmentRepository;
         this.courseClient = courseClient;
         this.paymentClient = paymentClient;
         this.userClient = userClient;
         this.notificationService = notificationService;
+        this.waitlistService = waitlistService;
     }
 
     // ==========================================
@@ -71,44 +91,65 @@ public class EnrollmentService {
     // ==========================================
     public EnrollmentResponse createEnrollment(EnrollmentRequest request) {
 
-        String studentId = request.getStudentId();
+        String requestedStudentId = request.getStudentId();
+        String studentId = requestedStudentId;
 
-        // Enforce authenticated student identity
+        // Enforce authenticated student identity: canonical studentId comes from JWT principal
         if (isCurrentUserStudent()) {
             String currentUser = getCurrentUser();
-            if (currentUser != null && !currentUser.isBlank()) {
-                if (studentId == null || studentId.isBlank()) {
-                    studentId = currentUser; // Bind to authoritative identity
-                } else if (!studentId.equalsIgnoreCase(currentUser)) {
-                    boolean isOwnId = false;
-                    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-                    if (auth != null && auth.getDetails() instanceof io.jsonwebtoken.Claims claims) {
-                        String claimUserId = claims.get("userId", String.class);
-                        Object claimId = claims.get("id");
-                        if (claimUserId != null && studentId.equalsIgnoreCase(claimUserId)) {
-                            isOwnId = true;
-                        } else if (claimId != null && studentId.equalsIgnoreCase(String.valueOf(claimId))) {
-                            isOwnId = true;
-                        }
-                    }
-                    if (!isOwnId) {
-                        throw new AccessDeniedException("Students can only enroll themselves");
+            if (currentUser == null || currentUser.isBlank()) {
+                throw new AccessDeniedException("Authenticated student identity is required");
+            }
+            if (requestedStudentId != null && !requestedStudentId.isBlank()
+                    && !requestedStudentId.equalsIgnoreCase(currentUser)) {
+                boolean isOwnId = false;
+                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                if (auth != null && auth.getDetails() instanceof io.jsonwebtoken.Claims claims) {
+                    String claimUserId = claims.get("userId", String.class);
+                    Object claimId = claims.get("id");
+                    String claimUsername = claims.get("username", String.class);
+                    if ((claimUserId != null && requestedStudentId.equalsIgnoreCase(claimUserId))
+                            || (claimId != null && requestedStudentId.equalsIgnoreCase(String.valueOf(claimId)))
+                            || (claimUsername != null && requestedStudentId.equalsIgnoreCase(claimUsername))) {
+                        isOwnId = true;
                     }
                 }
+                if (!isOwnId) {
+                    try {
+                        UserClientResponse profile = userClient.getUserById(currentUser).getBody();
+                        if (profile != null && (
+                                requestedStudentId.equalsIgnoreCase(profile.getStudentId())
+                                || requestedStudentId.equalsIgnoreCase(profile.getUserId())
+                                || requestedStudentId.equalsIgnoreCase(profile.getEmail())
+                                || (profile.getId() != null && requestedStudentId.equalsIgnoreCase(String.valueOf(profile.getId())))
+                        )) {
+                            isOwnId = true;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (!isOwnId) {
+                    throw new AccessDeniedException("Students can only enroll themselves");
+                }
             }
+            // Canonical identity always binds to the authenticated principal
+            studentId = currentUser;
         }
 
         // 1. Validate student
         if (studentId == null || studentId.isBlank()) {
             throw new IllegalArgumentException("studentId is required");
         }
-        Boolean studentExists;
+        Boolean studentExists = null;
         try {
             studentExists = userClient.existsById(studentId).getBody();
         } catch (Exception e) {
-            throw new RuntimeException("User Service unavailable: " + e.getMessage());
+            if (!isCurrentUserStudent()) {
+                throw new RuntimeException("User Service unavailable: " + e.getMessage());
+            }
+            log.warn("User Service lookup unavailable for authenticated student {}: {}", studentId, e.getMessage());
         }
-        if (studentExists == null || !studentExists) {
+        if ((studentExists == null || !studentExists) && !isCurrentUserStudent()) {
             throw new IllegalArgumentException("Student '" + studentId + "' does not exist. Please create the student first.");
         }
 
@@ -155,18 +196,47 @@ public class EnrollmentService {
                 : "ENR-" + UUID.randomUUID();
         enrollment.setIdempotencyKey(idempotencyKey);
 
-        // 4. STEP 1: Atomically reserve seat in Course Service
+        // 4. STEP 1: Atomically reserve seat in Course Service (with waitlist fallback)
         try {
             courseClient.reserveSeat(request.getCourseId());
             enrollment.setSeatReserved(true);
         } catch (Exception e) {
-            throw new IllegalStateException("Course capacity reached or registration closed: " + e.getMessage());
+            String reason = e.getMessage() != null ? e.getMessage() : "No seats available";
+            String lowerReason = reason.toLowerCase();
+            if (waitlistService != null && (lowerReason.contains("capacity") || lowerReason.contains("seat")
+                    || lowerReason.contains("full") || lowerReason.contains("closed"))) {
+                WaitlistResponse wlEntry = waitlistService.addToWaitlist(request.getCourseId(), studentId);
+                EnrollmentResponse waitlistedResponse = new EnrollmentResponse();
+                waitlistedResponse.setStudentId(studentId);
+                waitlistedResponse.setCourseId(request.getCourseId());
+                waitlistedResponse.setStatus("WAITLISTED");
+                waitlistedResponse.setFailureReason("Course is full. You are #" + wlEntry.getPosition() + " on the waitlist.");
+                return waitlistedResponse;
+            }
+            throw new IllegalStateException("Course capacity reached or registration closed: " + reason);
         }
 
         // 5. STEP 2: Persist enrollment in PENDING_PAYMENT
         enrollment.setStatus("PENDING_PAYMENT");
         enrollment.setFailureReason(null);
         Enrollment savedEnrollment = enrollmentRepository.save(enrollment);
+
+        // testScenario is ONLY for dev/test; strip it in production
+        String profiles = activeProfiles != null ? activeProfiles : "";
+        if (request.getTestScenario() != null && !profiles.contains("dev") && !profiles.contains("test")) {
+            request.setTestScenario(null);
+        }
+
+        // autoPay is restricted to free courses (price=0) or admin-only
+        if (Boolean.TRUE.equals(request.getAutoPay())
+                && !isCurrentUserAdmin()
+                && course.getPrice() != null
+                && course.getPrice().compareTo(BigDecimal.ZERO) > 0) {
+            // Release seat since we reserved it in step 1
+            compensateSeatReservation(savedEnrollment, "autoPay not permitted for paid courses");
+            enrollmentRepository.delete(savedEnrollment);
+            throw new IllegalArgumentException("autoPay is only allowed for free courses. For paid courses, please submit payment proof through the payment portal.");
+        }
 
         // If autoPay is not requested, return the PENDING_PAYMENT enrollment with seat reserved
         if (!Boolean.TRUE.equals(request.getAutoPay())) {
@@ -185,7 +255,10 @@ public class EnrollmentService {
         try {
             PaymentClientRequest paymentRequest = new PaymentClientRequest();
             paymentRequest.setEnrollmentId(savedEnrollment.getId());
-            paymentRequest.setAmount(defaultTuitionAmount);
+            BigDecimal paymentAmount = (course.getPrice() != null && course.getPrice().compareTo(BigDecimal.ZERO) > 0)
+                    ? course.getPrice()
+                    : defaultTuitionAmount;
+            paymentRequest.setAmount(paymentAmount);
             paymentRequest.setIdempotencyKey("PAY-" + savedEnrollment.getId() + "-" + idempotencyKey);
             paymentRequest.setTestScenario(request.getTestScenario());
             paymentRequest.setPaymentMethod("CARD");
@@ -297,6 +370,7 @@ public class EnrollmentService {
                 "STATUS_UPDATE",
                 "ENR-CANCEL-" + saved.getId()
         );
+        promoteNextFromWaitlist(enrollment.getCourseId(), "cancellation of enrollment " + enrollment.getId());
         return convertToResponse(saved);
     }
 
@@ -330,20 +404,57 @@ public class EnrollmentService {
     }
 
     // ==========================================
-    // SCHEDULED RECOVERY WORKER
+    // SCHEDULED RECOVERY & EXPIRY WORKER
     // ==========================================
     @Scheduled(fixedDelay = 60000, initialDelay = 30000)
+    @Transactional
     public void recoverPendingEnrollments() {
-        LocalDateTime cutoff = LocalDateTime.now().minusSeconds(60);
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(pendingPaymentExpiryMinutes);
         List<Enrollment> pending = enrollmentRepository.findByStatusAndCreatedAtBefore("PENDING_PAYMENT", cutoff);
 
         for (Enrollment enrollment : pending) {
-            log.info("Running automated Saga recovery for pending enrollment {}", enrollment.getId());
+            log.info("Running automated expiry/recovery for pending enrollment {}", enrollment.getId());
             try {
-                reconcileEnrollment(enrollment.getId());
+                EnrollmentResponse reconciled = reconcileEnrollment(enrollment.getId());
+                if ("PENDING_PAYMENT".equalsIgnoreCase(reconciled.getStatus())) {
+                    // Payment was never completed within the expiry window -> expire & release seat
+                    compensateSeatReservation(enrollment, "Pending payment expired after " + pendingPaymentExpiryMinutes + " minutes");
+                    enrollment.setStatus("CANCELLED");
+                    enrollment.setFailureReason("Pending payment expired after " + pendingPaymentExpiryMinutes + " minutes");
+                    enrollmentRepository.save(enrollment);
+                    notifySafe(
+                            enrollment.getStudentId(),
+                            "Enrollment Expired",
+                            "Enrollment #" + enrollment.getId() + " expired because payment was not completed in time.",
+                            "STATUS_UPDATE",
+                            "ENR-EXPIRED-" + enrollment.getId()
+                    );
+                    promoteNextFromWaitlist(enrollment.getCourseId(), "expiry of enrollment " + enrollment.getId());
+                }
             } catch (Exception e) {
-                log.error("Recovery failed for enrollment {}: {}", enrollment.getId(), e.getMessage());
+                log.error("Recovery/expiry failed for enrollment {}: {}", enrollment.getId(), e.getMessage());
             }
+        }
+    }
+
+    private void promoteNextFromWaitlist(Long courseId, String trigger) {
+        if (waitlistService == null) {
+            return;
+        }
+        try {
+            WaitlistEntry promoted = waitlistService.promoteNextInWaitlist(courseId);
+            if (promoted != null) {
+                log.info("Promoted waitlisted student {} for course {} after {}", promoted.getStudentId(), courseId, trigger);
+                notifySafe(
+                        promoted.getStudentId(),
+                        "Waitlist Seat Available",
+                        "A seat is now available for course #" + courseId + ". Please complete your enrollment.",
+                        "WAITLIST_PROMOTED",
+                        "WL-PROMOTED-" + promoted.getId()
+                );
+            }
+        } catch (Exception e) {
+            log.warn("Could not promote waitlisted student for course {}: {}", courseId, e.getMessage());
         }
     }
 
@@ -480,6 +591,15 @@ public class EnrollmentService {
         return enrollmentRepository.findByStudentId(studentId).stream()
                 .map(this::convertToResponse)
                 .toList();
+    }
+
+    // CHECK ACCESS (for Course Service protected content)
+    public boolean hasEnrolledAccess(Long courseId, String studentId) {
+        if (courseId == null || studentId == null || studentId.isBlank()) {
+            return false;
+        }
+        return enrollmentRepository.existsByStudentIdAndCourseIdAndStatusIn(
+                studentId, courseId, List.of("ENROLLED", "COMPLETED"));
     }
 
     // UPDATE

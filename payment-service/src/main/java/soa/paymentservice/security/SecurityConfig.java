@@ -30,6 +30,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").permitAll()
                         // Administrative operations restricted to ADMIN
                         .requestMatchers(HttpMethod.GET, "/payments").hasRole("ADMIN")
+                        .requestMatchers("/payments/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/purchases/*/verify", "/purchases/*/reject", "/purchases/*/refund").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/payments/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/payments/**").hasRole("ADMIN")
                         .anyRequest().authenticated()

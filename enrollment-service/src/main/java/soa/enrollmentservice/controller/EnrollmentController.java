@@ -58,6 +58,14 @@ public class EnrollmentController {
         return enrollmentService.getEnrollmentsByStudent(studentId);
     }
 
+    // CHECK PROTECTED CONTENT ACCESS
+    @GetMapping("/check-access")
+    public ResponseEntity<Boolean> checkAccess(
+            @RequestParam Long courseId,
+            @RequestParam String studentId) {
+        return ResponseEntity.ok(enrollmentService.hasEnrolledAccess(courseId, studentId));
+    }
+
     // SAGA RECONCILIATION ENDPOINT
     @PostMapping("/{id}/reconcile")
     public EnrollmentResponse reconcileEnrollment(@PathVariable Long id) {

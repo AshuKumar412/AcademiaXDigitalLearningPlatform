@@ -29,6 +29,7 @@ import soa.enrollmentservice.dto.EnrollmentRequest;
 import soa.enrollmentservice.dto.EnrollmentResponse;
 import soa.enrollmentservice.dto.PaymentClientRequest;
 import soa.enrollmentservice.dto.PaymentClientResponse;
+import soa.enrollmentservice.dto.UserClientResponse;
 import soa.enrollmentservice.model.Enrollment;
 import soa.enrollmentservice.repository.EnrollmentRepository;
 import soa.enrollmentservice.service.EnrollmentService;
@@ -153,5 +154,43 @@ class EnrollmentSecurityOwnershipTest {
 
         AccessDeniedException ex = assertThrows(AccessDeniedException.class, () -> enrollmentService.getEnrollmentById(301L));
         assertEquals("Students can only view their own enrollments", ex.getMessage());
+    }
+
+    @Test
+    void testEnroll_StudentSendingOwnProfileStudentId_ResolvesCanonicalIdentity() {
+        authenticateAs("alice@academiax.com", "STUDENT");
+
+        UserClientResponse profile = new UserClientResponse();
+        profile.setId(42L);
+        profile.setUserId("42");
+        profile.setStudentId("STU-2026-001");
+        profile.setEmail("alice@academiax.com");
+        when(userClient.getUserById("alice@academiax.com")).thenReturn(ResponseEntity.ok(profile));
+        when(userClient.existsById("alice@academiax.com")).thenReturn(ResponseEntity.ok(true));
+
+        CourseClientResponse course = new CourseClientResponse();
+        course.setId(5L);
+        course.setTitle("Distributed Systems");
+        course.setCapacity(30);
+        when(courseClient.getCourseById(5L)).thenReturn(course);
+        when(courseClient.reserveSeat(5L)).thenReturn(ResponseEntity.ok(true));
+        when(enrollmentRepository.findByStudentIdAndCourseId("alice@academiax.com", 5L)).thenReturn(Optional.empty());
+        when(enrollmentRepository.save(any(Enrollment.class))).thenAnswer(inv -> {
+            Enrollment e = inv.getArgument(0);
+            e.setId(205L);
+            return e;
+        });
+
+        EnrollmentRequest request = new EnrollmentRequest();
+        request.setStudentId("STU-2026-001");
+        request.setCourseId(5L);
+        request.setStatus("ENROLLED"); // Tampered status must be ignored
+        request.setAutoPay(false);
+
+        EnrollmentResponse response = enrollmentService.createEnrollment(request);
+
+        assertNotNull(response);
+        assertEquals("alice@academiax.com", response.getStudentId());
+        assertEquals("PENDING_PAYMENT", response.getStatus());
     }
 }

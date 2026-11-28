@@ -55,7 +55,7 @@ class GatewaySecurityFilterTest {
 
     @Test
     void testMissingJwt_Returns401() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/enrollments");
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain filterChain = new MockFilterChain();
 
@@ -67,7 +67,7 @@ class GatewaySecurityFilterTest {
 
     @Test
     void testMalformedJwt_Returns401() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/enrollments");
         request.addHeader("Authorization", "Bearer invalid.malformed.token");
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain filterChain = new MockFilterChain();
@@ -82,7 +82,7 @@ class GatewaySecurityFilterTest {
     void testExpiredJwt_Returns401() throws Exception {
         String expiredToken = generateToken("student1", "STUDENT", -10000); // 10s in the past
 
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/enrollments");
         request.addHeader("Authorization", "Bearer " + expiredToken);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain filterChain = new MockFilterChain();
@@ -105,7 +105,7 @@ class GatewaySecurityFilterTest {
                 .signWith(Keys.hmacShaKeyFor(badKey.getBytes()))
                 .compact();
 
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/enrollments");
         request.addHeader("Authorization", "Bearer " + tamperedToken);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain filterChain = new MockFilterChain();
@@ -114,6 +114,17 @@ class GatewaySecurityFilterTest {
 
         assertEquals(HttpServletResponse.SC_UNAUTHORIZED, response.getStatus());
         assertTrue(response.getContentAsString().contains("Invalid, expired, or tampered JWT"));
+    }
+
+    @Test
+    void testPublicCourseEndpoint_WithoutJwt_AllowsThrough() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses/search");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain filterChain = new MockFilterChain();
+
+        filter.doFilter(request, response, filterChain);
+
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
 
     @Test
@@ -218,5 +229,23 @@ class GatewaySecurityFilterTest {
 
         assertEquals(HttpServletResponse.SC_UNAUTHORIZED, response.getStatus());
         assertTrue(response.getContentAsString().contains("JWT token is required"));
+    }
+
+    @Test
+    void testPublicEndpoint_StripsSpoofedIdentityAndInternalHeaders() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/courses/search");
+        request.addHeader("X-User-Id", "spoofed-admin");
+        request.addHeader("X-User-Role", "ADMIN");
+        request.addHeader("X-Internal-Secret", "forged-secret");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> {
+            HttpServletRequest httpReq = (HttpServletRequest) req;
+            assertNull(httpReq.getHeader("X-User-Id"));
+            assertNull(httpReq.getHeader("X-User-Role"));
+            assertEquals("AcademiaXInternalGatewaySecret2026", httpReq.getHeader("X-Internal-Secret"));
+        });
+
+        assertEquals(HttpServletResponse.SC_OK, response.getStatus());
     }
 }

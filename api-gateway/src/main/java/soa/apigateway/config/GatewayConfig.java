@@ -47,7 +47,9 @@ public class GatewayConfig {
                         GatewayRouterFunctions.route("enrollment-service")
                                 .route(
                                         request -> request.path().startsWith("/enrollments")
-                                                || request.path().startsWith("/notifications"),
+                                                || request.path().startsWith("/notifications")
+                                                || request.path().startsWith("/cart")
+                                                || request.path().startsWith("/waitlist"),
                                         HandlerFunctions.http()
                                 )
                                 .filter(lb("ENROLLMENT-SERVICE"))
@@ -57,7 +59,8 @@ public class GatewayConfig {
                 .and(
                         GatewayRouterFunctions.route("payment-service")
                                 .route(
-                                        request -> request.path().startsWith("/payments"),
+                                        request -> request.path().startsWith("/payments")
+                                                || request.path().startsWith("/purchases"),
                                         HandlerFunctions.http()
                                 )
                                 .filter(lb("PAYMENT-SERVICE"))

@@ -35,7 +35,13 @@ public class AuthUser {
     private boolean enabled = true;
 
     @Column(name = "account_status", nullable = false)
-    private String accountStatus = "ACTIVE"; // PENDING_VERIFICATION, PENDING_APPROVAL, ACTIVE, REJECTED
+    private String accountStatus = "ACTIVE"; // PENDING_VERIFICATION, PENDING_APPROVAL, ACTIVE, REJECTED, SUSPENDED
+
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(name = "profile_provisioned", nullable = false, columnDefinition = "boolean default false")
+    private boolean profileProvisioned = false;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -69,4 +75,10 @@ public class AuthUser {
 
     public String getAccountStatus() { return accountStatus; }
     public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
+
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
+
+    public boolean isProfileProvisioned() { return profileProvisioned; }
+    public void setProfileProvisioned(boolean profileProvisioned) { this.profileProvisioned = profileProvisioned; }
 }

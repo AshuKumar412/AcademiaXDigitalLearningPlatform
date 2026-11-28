@@ -27,9 +27,14 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/**").permitAll()
+                        .requestMatchers("/actuator/**", "/error").permitAll()
+                        // Cart endpoints restricted to STUDENT
+                        .requestMatchers("/cart/**").hasRole("STUDENT")
+                        // Waitlist endpoints
+                        .requestMatchers(HttpMethod.GET, "/waitlist/*/position").hasRole("STUDENT")
+                        .requestMatchers(HttpMethod.GET, "/waitlist/*").hasRole("ADMIN")
                         // Inter-service check
-                        .requestMatchers(HttpMethod.GET, "/enrollments/*/exists").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/enrollments/*/exists", "/enrollments/check-access").authenticated()
                         // Enrollment creation restricted to STUDENT and ADMIN
                         .requestMatchers(HttpMethod.POST, "/enrollments").hasAnyRole("STUDENT", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/enrollments/by-student/**").hasAnyRole("STUDENT", "ADMIN")

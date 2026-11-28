@@ -33,6 +33,12 @@ public class UserController {
         return userService.createUser(request);
     }
 
+    // IDEMPOTENT INTERNAL PROVISIONING (called by auth-service)
+    @PostMapping("/internal/provision")
+    public UserResponse provisionUser(@RequestBody UserRequest request) {
+        return userService.provisionIdempotent(request);
+    }
+
     // READ ALL
     @GetMapping
     public List<UserResponse> getAllUsers() {
