@@ -175,7 +175,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (normalizedPath.equals("/courses")
                     || normalizedPath.startsWith("/courses/search")
                     || normalizedPath.startsWith("/courses/categories")
-                    || normalizedPath.matches("/courses/[0-9]+")) {
+                    || normalizedPath.matches("/courses/[0-9]+")
+                    || normalizedPath.matches("/courses/[0-9]+/reviews")) {
                 return true;
             }
         }

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import soa.paymentservice.dto.EnrollmentClientResponse;
 
-@FeignClient(name = "enrollment-service")
+@FeignClient(name = "enrollment-service", url = "${enrollment.service.url:}")
 public interface EnrollmentClient {
 
     @GetMapping("/enrollments/{id}/exists")

@@ -55,6 +55,7 @@ public class PurchaseController {
     }
 
     @GetMapping("/purchases/internal/revenue-by-courses")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR', 'INTERNAL_SERVICE')")
     public ResponseEntity<java.util.Map<String, Object>> getRevenueByCourses(
             @org.springframework.web.bind.annotation.RequestParam(required = false) List<Long> courseIds) {
         return ResponseEntity.ok(purchaseService.getRevenueByCourses(courseIds));

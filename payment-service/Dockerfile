@@ -10,4 +10,4 @@ FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /workspace/app/target/*.war app.war
 EXPOSE 8085
-ENTRYPOINT ["java", "-jar", "app.war"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.war"]

@@ -65,7 +65,7 @@ services:
     rootDir: user-service
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /actuator/health
+    healthCheckPath: /actuator/health/liveness
     envVars:
       - key: DB_URL
         sync: false
@@ -158,7 +158,7 @@ services:
     rootDir: payment-service
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /actuator/health
+    healthCheckPath: /actuator/health/liveness
     envVars:
       - key: DB_URL
         sync: false
@@ -197,7 +197,7 @@ services:
     rootDir: api-gateway
     dockerfilePath: ./Dockerfile
     plan: free
-    healthCheckPath: /actuator/health
+    healthCheckPath: /actuator/health/liveness
     envVars:
       - key: EUREKA_SERVER_URL
         sync: false
@@ -216,4 +216,14 @@ services:
       - key: INTERNAL_SERVICE_SECRET
         sync: false
       - key: CORS_ALLOWED_ORIGINS
-        sync: false # Set to exact Vercel production domain, e.g. https://academiax.vercel.app
+        sync: false # Set to exact Vercel production domain, e.g. https://academia-x-digital-learning-platfor.vercel.app
+      - key: AUTH_SERVICE_URL
+        sync: false # Optional Render fallback: https://academiax-auth.onrender.com
+      - key: USER_SERVICE_URL
+        sync: false # Optional Render fallback: https://academiax-user.onrender.com
+      - key: COURSE_SERVICE_URL
+        sync: false # Optional Render fallback: https://academiax-course.onrender.com
+      - key: ENROLLMENT_SERVICE_URL
+        sync: false # Optional Render fallback: https://academiax-enrollment.onrender.com
+      - key: PAYMENT_SERVICE_URL
+        sync: false # Optional Render fallback: https://academiax-payment.onrender.com

@@ -18,6 +18,9 @@ public class OtpEmailService {
 
     private final JavaMailSender mailSender;
 
+    @Value("${spring.mail.host:smtp.gmail.com}")
+    private String mailHost;
+
     @Value("${spring.mail.username:shrivastava.ashukumar2005@gmail.com}")
     private String fromEmail;
 
@@ -29,9 +32,21 @@ public class OtpEmailService {
     }
 
     public void sendOtpEmail(String toEmail, String fullName, String otp) {
-        if (mailSender == null || mailPassword == null || mailPassword.isBlank()) {
+        if (mailSender == null) {
             throw new EmailDeliveryException(
-                    "SMTP mail delivery is not configured (missing MAIL_PASSWORD). Cannot send verification OTP.");
+                    "SMTP mail delivery is not configured (JavaMailSender unavailable). Check MAIL_HOST and MAIL_PORT.");
+        }
+        if (mailHost == null || mailHost.isBlank()) {
+            throw new EmailDeliveryException(
+                    "SMTP mail delivery is not configured (missing MAIL_HOST). Cannot send verification OTP.");
+        }
+        if (fromEmail == null || fromEmail.isBlank()) {
+            throw new EmailDeliveryException(
+                    "SMTP mail delivery is not configured (missing MAIL_USERNAME). Cannot send verification OTP.");
+        }
+        if (mailPassword == null || mailPassword.isBlank()) {
+            throw new EmailDeliveryException(
+                    "SMTP mail delivery is not configured (missing MAIL_PASSWORD). Set MAIL_PASSWORD in environment variables to send verification OTP.");
         }
 
         try {
@@ -54,7 +69,7 @@ public class OtpEmailService {
     }
 
     private String buildHtmlTemplate(String fullName, String otp) {
-        String safeName = escapeHtml(fullName != null && !fullName.isBlank() ? fullName.trim() : "Student");
+        String safeName = escapeHtml(fullName != null && !fullName.isBlank() ? fullName.trim() : "User");
         String safeOtp = escapeHtml(otp);
 
         return """
@@ -83,7 +98,7 @@ public class OtpEmailService {
                           </p>
                           <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:12px;padding:20px;text-align:center;margin:0 0 24px;">
                             <div style="font-size:32px;font-weight:800;letter-spacing:10px;color:#4338ca;font-family:monospace;">%s</div>
-                            <div style="font-size:12px;color:#4f46e5;margin-top:8px;font-weight:600;">Valid for 5 minutes • Single-use only</div>
+                            <div style="font-size:12px;color:#4f46e5;margin-top:8px;font-weight:600;">Valid for 10 minutes • Single-use only</div>
                           </div>
                           <p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#64748b;">
                             <strong>Security Notice:</strong> Never share this code with anyone. AcademiaX staff will never ask for your verification code.

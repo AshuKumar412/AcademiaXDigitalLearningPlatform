@@ -117,6 +117,9 @@ public class UserService {
 
     // UPDATE
     public UserResponse updateUser(String identifier, UserUpdateRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("User update request cannot be null");
+        }
         checkUserOwnership(identifier);
         User user = findUserByIdentifier(identifier)
                 .orElseThrow(() -> new UserNotFoundException("User not found with id: " + identifier));

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import soa.enrollmentservice.dto.PaymentClientRequest;
 import soa.enrollmentservice.dto.PaymentClientResponse;
 
-@FeignClient(name = "payment-service")
+@FeignClient(name = "payment-service", url = "${payment.service.url:}")
 public interface PaymentClient {
 
     @PostMapping("/payments")

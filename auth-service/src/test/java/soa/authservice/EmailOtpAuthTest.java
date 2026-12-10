@@ -285,5 +285,61 @@ class EmailOtpAuthTest {
         OtpEmailService unconfigured = new OtpEmailService(null);
         assertThrows(EmailDeliveryException.class,
                 () -> unconfigured.sendOtpEmail("test@uni.edu", "Test", "123456"));
+
+        org.springframework.mail.javamail.JavaMailSender mockSender =
+                Mockito.mock(org.springframework.mail.javamail.JavaMailSender.class);
+        OtpEmailService missingPassword = new OtpEmailService(mockSender);
+        ReflectionTestUtils.setField(missingPassword, "mailHost", "smtp.gmail.com");
+        ReflectionTestUtils.setField(missingPassword, "fromEmail", "noreply@academiax.edu");
+        ReflectionTestUtils.setField(missingPassword, "mailPassword", "");
+        EmailDeliveryException ex = assertThrows(EmailDeliveryException.class,
+                () -> missingPassword.sendOtpEmail("inst@uni.edu", "Dr. Rao", "654321"));
+        assertTrue(ex.getMessage().contains("MAIL_PASSWORD"));
+    }
+
+    @Test
+    void instructorRegistration_createsPendingUser_sendsOtp_andNeverExposesOtp() {
+        when(authUserRepository.existsByEmailIgnoreCase("dr.rao@uni.edu")).thenReturn(false);
+        when(authUserRepository.existsByUsernameIgnoreCase("dr.rao@uni.edu")).thenReturn(false);
+        when(emailOtpRepository.findByEmailIgnoreCaseAndPurposeAndInvalidatedFalseAndVerifiedAtIsNull(anyString(), anyString()))
+                .thenReturn(List.of());
+
+        InstructorRegisterRequest req = new InstructorRegisterRequest();
+        req.setFullName("Dr. Rao");
+        req.setEmail("dr.rao@uni.edu");
+        req.setPassword("secret123");
+        req.setConfirmPassword("secret123");
+        req.setInstructorId("INST200");
+        req.setDepartment("CSE");
+
+        OtpInitiationResponse res = authService.registerInstructor(req);
+
+        assertTrue(res.isSuccess());
+        assertEquals("INSTRUCTOR", res.getRole());
+        assertEquals("PENDING_VERIFICATION", res.getAccountStatus());
+        assertEquals(600, res.getExpiresInSeconds());
+        assertFalse(res.getMessage().matches(".*\\b\\d{6}\\b.*"));
+
+        ArgumentCaptor<String> otpCaptor = ArgumentCaptor.forClass(String.class);
+        verify(otpEmailService, times(1)).sendOtpEmail(eq("dr.rao@uni.edu"), eq("Dr. Rao"), otpCaptor.capture());
+        assertTrue(otpCaptor.getValue().matches("^\\d{6}$"));
+    }
+
+    @Test
+    void smtpValidConfig_dispatchesMimeMessage() {
+        org.springframework.mail.javamail.JavaMailSender mockSender =
+                Mockito.mock(org.springframework.mail.javamail.JavaMailSender.class);
+        jakarta.mail.internet.MimeMessage mimeMessage =
+                new jakarta.mail.internet.MimeMessage((jakarta.mail.Session) null);
+        when(mockSender.createMimeMessage()).thenReturn(mimeMessage);
+
+        OtpEmailService configured = new OtpEmailService(mockSender);
+        ReflectionTestUtils.setField(configured, "mailHost", "smtp.gmail.com");
+        ReflectionTestUtils.setField(configured, "fromEmail", "noreply@academiax.edu");
+        ReflectionTestUtils.setField(configured, "mailPassword", "test-app-password");
+
+        configured.sendOtpEmail("dr.rao@uni.edu", "Dr. Rao", "654321");
+
+        verify(mockSender, times(1)).send(mimeMessage);
     }
 }

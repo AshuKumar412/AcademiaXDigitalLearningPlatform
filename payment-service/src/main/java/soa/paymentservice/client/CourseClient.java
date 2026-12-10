@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 import soa.paymentservice.config.FeignClientConfig;
 
-@FeignClient(name = "COURSE-SERVICE", configuration = FeignClientConfig.class)
+@FeignClient(name = "COURSE-SERVICE", url = "${course.service.url:}", configuration = FeignClientConfig.class)
 public interface CourseClient {
 
     @GetMapping("/courses/{id}")

@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 
 import soa.enrollmentservice.dto.CourseClientResponse;
 
-@FeignClient(name = "course-service")
+@FeignClient(name = "course-service", url = "${course.service.url:}")
 public interface CourseClient {
 
     @GetMapping("/courses/{id}")

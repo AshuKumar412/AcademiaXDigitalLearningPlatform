@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -18,6 +19,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import soa.paymentservice.client.CourseClient;
 import soa.paymentservice.client.EnrollmentClient;
 import soa.paymentservice.dto.EnrollmentClientResponse;
 import soa.paymentservice.dto.PaymentProofRequest;
@@ -34,6 +36,7 @@ public class PurchaseService {
 
     private final PurchaseRepository purchaseRepository;
     private final EnrollmentClient enrollmentClient;
+    private final CourseClient courseClient;
 
     @Value("${academiax.payment.razorpay.enabled:false}")
     private boolean razorpayEnabled = false;
@@ -48,8 +51,16 @@ public class PurchaseService {
     private BigDecimal taxRate = new BigDecimal("0.18");
 
     public PurchaseService(PurchaseRepository purchaseRepository, EnrollmentClient enrollmentClient) {
+        this(purchaseRepository, enrollmentClient, null);
+    }
+
+    @Autowired
+    public PurchaseService(PurchaseRepository purchaseRepository,
+                           EnrollmentClient enrollmentClient,
+                           CourseClient courseClient) {
         this.purchaseRepository = purchaseRepository;
         this.enrollmentClient = enrollmentClient;
+        this.courseClient = courseClient;
     }
 
     /**
@@ -75,7 +86,7 @@ public class PurchaseService {
 
         String currentUser = resolveCurrentUser();
         if (!isCurrentUserAdmin() && enrollment.getStudentId() != null
-                && !enrollment.getStudentId().equalsIgnoreCase(currentUser)) {
+                && !isOwnedByCurrentUser(enrollment.getStudentId())) {
             throw new AccessDeniedException("Students can only create purchases for their own enrollments");
         }
 
@@ -104,7 +115,8 @@ public class PurchaseService {
             }
         }
 
-        BigDecimal baseAmount = request.getAmount() != null ? request.getAmount() : BigDecimal.ZERO;
+        Long resolvedCourseId = enrollment.getCourseId() != null ? enrollment.getCourseId() : request.getCourseId();
+        BigDecimal baseAmount = resolveAuthoritativeCoursePrice(resolvedCourseId, request.getAmount());
         if (baseAmount.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Amount cannot be negative");
         }
@@ -115,7 +127,7 @@ public class PurchaseService {
         Purchase purchase = new Purchase();
         purchase.setEnrollmentId(request.getEnrollmentId());
         purchase.setStudentId(enrollment.getStudentId() != null ? enrollment.getStudentId() : currentUser);
-        purchase.setCourseId(request.getCourseId() != null ? request.getCourseId() : enrollment.getCourseId());
+        purchase.setCourseId(resolvedCourseId);
         purchase.setAmount(baseAmount.setScale(2, RoundingMode.HALF_UP));
         purchase.setGstAmount(gstAmount);
         purchase.setTotalAmount(totalAmount);
@@ -136,8 +148,7 @@ public class PurchaseService {
         Purchase purchase = purchaseRepository.findById(purchaseId)
                 .orElseThrow(() -> new PaymentNotFoundException("Purchase not found: " + purchaseId));
 
-        String currentUser = resolveCurrentUser();
-        if (!isCurrentUserAdmin() && !purchase.getStudentId().equalsIgnoreCase(currentUser)) {
+        if (!isCurrentUserAdmin() && !isOwnedByCurrentUser(purchase.getStudentId())) {
             throw new AccessDeniedException("Students can only submit payment proof for their own purchases");
         }
 
@@ -257,8 +268,7 @@ public class PurchaseService {
     public PurchaseResponse getPurchaseById(Long id) {
         Purchase purchase = purchaseRepository.findById(id)
                 .orElseThrow(() -> new PaymentNotFoundException("Purchase not found: " + id));
-        String currentUser = resolveCurrentUser();
-        if (!isCurrentUserAdmin() && !purchase.getStudentId().equalsIgnoreCase(currentUser)) {
+        if (!isCurrentUserAdmin() && !isOwnedByCurrentUser(purchase.getStudentId())) {
             throw new AccessDeniedException("Students can only view their own purchases");
         }
         return convertToResponse(purchase);
@@ -272,7 +282,7 @@ public class PurchaseService {
             result.put("revenueByCourse", Map.of());
             return result;
         }
-        List<Purchase> verified = purchaseRepository.findByCourseIdInAndStatus(courseIds, "SUCCESS");
+        List<Purchase> verified = purchaseRepository.findByCourseIdInAndStatus(courseIds, "VERIFIED");
         BigDecimal totalRevenue = BigDecimal.ZERO;
         Map<Long, BigDecimal> byCourse = new HashMap<>();
         for (Purchase p : verified) {
@@ -284,6 +294,38 @@ public class PurchaseService {
         result.put("verifiedPurchases", verified.size());
         result.put("revenueByCourse", byCourse);
         return result;
+    }
+
+    private BigDecimal resolveAuthoritativeCoursePrice(Long courseId, BigDecimal fallbackAmount) {
+        if (courseClient != null && courseId != null) {
+            Map<String, Object> course = courseClient.getCourseById(courseId);
+            if (course != null && course.get("price") != null) {
+                return new BigDecimal(course.get("price").toString());
+            }
+        }
+        return fallbackAmount != null ? fallbackAmount : BigDecimal.ZERO;
+    }
+
+    private boolean isOwnedByCurrentUser(String ownerStudentId) {
+        if (ownerStudentId == null) {
+            return false;
+        }
+        String currentUser = resolveCurrentUser();
+        if (ownerStudentId.equalsIgnoreCase(currentUser)) {
+            return true;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getDetails() instanceof io.jsonwebtoken.Claims claims) {
+            String claimUserId = claims.get("userId", String.class);
+            Object claimId = claims.get("id");
+            if (claimUserId != null && ownerStudentId.equalsIgnoreCase(claimUserId)) {
+                return true;
+            }
+            if (claimId != null && ownerStudentId.equalsIgnoreCase(String.valueOf(claimId))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String resolveCurrentUser() {
