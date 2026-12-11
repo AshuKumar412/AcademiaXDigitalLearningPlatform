@@ -1,19 +1,11 @@
 # Render Blueprint for AcademiaX Microservices
-# Connects to the EXISTING Render PostgreSQL database: academiax (Oregon)
-# Do NOT add a databases: block here — use the existing academiax database via DB_URL, DB_USERNAME, DB_PASSWORD.
+# Connects to the EXISTING Render PostgreSQL database: academiax_db (Oregon)
+# Uses the EXISTING deployed Eureka Server: https://academiax-eureka.onrender.com/eureka/
+# Do NOT add a databases: block or duplicate eureka service here.
 # Note: On Render Free Tier (512MB RAM per instance, spin-down after 15m inactivity),
-# running 7 separate Spring Boot JVMs simultaneously may experience cold-start delays.
 # Starter/Standard plans are recommended for production.
 
 services:
-  - type: web
-    name: academiax-eureka
-    runtime: docker
-    rootDir: eureka-server
-    dockerfilePath: ./Dockerfile
-    plan: free
-    healthCheckPath: /actuator/health
-
   - type: web
     name: academiax-auth
     runtime: docker
@@ -23,7 +15,7 @@ services:
     healthCheckPath: /actuator/health/liveness
     envVars:
       - key: DB_URL
-        sync: false # jdbc:postgresql://<internal-host>:5432/academiax
+        sync: false # jdbc:postgresql://dpg-dcdclunlot8c73ahfigg-a:5432/academiax_db
       - key: DB_USERNAME
         sync: false
       - key: DB_PASSWORD

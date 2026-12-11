@@ -12,9 +12,9 @@
 > **Important:** Use the already-created `academiax` Render PostgreSQL database. Do **not** create a second database or reset/drop existing tables.
 
 - **Internal Database URL (for Render Spring Boot services in Oregon):**
-  `DB_URL=jdbc:postgresql://<INTERNAL_HOST>:5432/academiax`
+  `DB_URL=jdbc:postgresql://dpg-dcdclunlot8c73ahfigg-a:5432/academiax_db`
 - **External Database URL (for local pgAdmin 4 administration only):**
-  Host `<EXTERNAL_HOST>.oregon-postgres.render.com`, Port `5432`, Database `academiax`, SSL Mode `Require`
+  Host `dpg-dcdclunlot8c73ahfigg-a.oregon-postgres.render.com`, Port `5432`, Database `academiax_db`, SSL Mode `Require`
 - **Flyway Migrations:** `course-service` runs Flyway (`V0__init_courses_table.sql`, `V1__course_marketplace_columns.sql`, `V2__course_reviews.sql`) with `ddl-auto=validate`. Other JPA services use `ddl-auto=update`.
 
 ---
