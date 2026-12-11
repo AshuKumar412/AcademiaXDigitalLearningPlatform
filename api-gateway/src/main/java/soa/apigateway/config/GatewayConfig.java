@@ -36,14 +36,16 @@ public class GatewayConfig {
             java.util.function.Predicate<org.springframework.web.servlet.function.ServerRequest> predicate,
             String serviceId,
             String directUrl) {
-        var builder = GatewayRouterFunctions.route(id)
-                .route(predicate::test, HandlerFunctions.http());
         if (directUrl != null && !directUrl.isBlank()) {
-            builder.before(uri(URI.create(directUrl.trim())));
-        } else {
-            builder.filter(lb(serviceId));
+            return GatewayRouterFunctions.route(id)
+                    .route(predicate::test, HandlerFunctions.http())
+                    .before(uri(URI.create(directUrl.trim())))
+                    .build();
         }
-        return builder.build();
+        return GatewayRouterFunctions.route(id)
+                .route(predicate::test, HandlerFunctions.http())
+                .filter(lb(serviceId))
+                .build();
     }
 
     @Bean
